@@ -22,6 +22,7 @@ frappe.ui.form.on("Employee", {
 		if (!frm.is_new() && frm.doc.custom_vigilante) {
 			frm.add_custom_button(__("Ver Histórico"), () => sigos.historico.abrir(frm.doc.custom_vigilante));
 		}
+		_previsao_setup(frm);
 		if (frm.fields_dict.custom_salario_base_actual && frm.doc.custom_vigilante) {
 			frm.set_df_property("custom_salario_base_actual", "description",
 				__("Vigilante: o salário é gerido no Vigilante (contrato/regime). O botão abre o mesmo diálogo."));
@@ -43,6 +44,138 @@ frappe.ui.form.on("Employee", {
 			frm.doc.custom_estrutura_salarial_actual);
 	},
 });
+
+// ─── Tab "Salário & INSS" → Rendimentos e Descontos (HR only, permlevel 2) ─────
+// Preview of the current payroll period built by the real payroll code
+// (sigos.payroll_ext.previsao_salario). Loaded lazily the first time the block
+// scrolls into view (i.e. the tab is opened), never on every save.
+function _previsao_setup(frm) {
+	const f = frm.fields_dict.custom_previsao_salario;
+	if (!f || frm.is_new()) return;
+	if (!(frm.perm && frm.perm[2] && frm.perm[2].read)) return;
+	const w = f.$wrapper;
+	w.html(`<div class="sigos-prev"><div class="prev-msg">${__("A calcular quando abrir este separador…")}</div></div>`);
+	_previsao_inject_css();
+	if (frm._previsao_obs) frm._previsao_obs.disconnect();
+	const carregar = () => _previsao_load(frm, w);
+	if (!("IntersectionObserver" in window)) return carregar();
+	frm._previsao_obs = new IntersectionObserver((entries) => {
+		if (entries.some((e) => e.isIntersecting)) {
+			frm._previsao_obs.disconnect();
+			carregar();
+		}
+	});
+	frm._previsao_obs.observe(w.get(0));
+}
+
+function _previsao_load(frm, w) {
+	w.html(`<div class="sigos-prev"><div class="prev-msg">${__("A calcular…")}</div></div>`);
+	frappe.xcall("sigos.payroll_ext.previsao_salario.get_previsao_salario", { employee: frm.doc.name })
+		.then((r) => {
+			w.html(_previsao_html(r || {}));
+			w.find("[data-prev-refresh]").on("click", () => _previsao_load(frm, w));
+		})
+		.catch(() => w.html(`<div class="sigos-prev"><div class="prev-msg">${__("Não foi possível carregar.")}</div></div>`));
+}
+
+function _previsao_html(r) {
+	const esc = frappe.utils.escape_html;
+	const fmt = (v) => format_currency(v || 0);
+	const dt = (d) => (d ? frappe.datetime.str_to_user(d) : "");
+	const periodo = r.periodo ? `${dt(r.periodo.inicio)} – ${dt(r.periodo.fim)}` : "";
+
+	const tabela = (titulo, linhas, total, comOrigem) => `
+		<div class="prev-col">
+			<div class="prev-col-title">${titulo}</div>
+			${linhas && linhas.length ? `<table class="prev-table">
+				<tbody>${linhas.map((l) => `<tr class="${l.informativo ? "is-info" : ""}">
+					<td>${esc(l.componente)}${comOrigem && l.origem ? `<div class="prev-origem">${esc(l.origem)}${l.variavel ? ` · ${__("até à data")}` : ""}</div>` : ""}${l.informativo ? `<div class="prev-origem">${__("informativo — não soma")}</div>` : ""}</td>
+					<td class="prev-num">${fmt(l.valor)}</td></tr>`).join("")}</tbody>
+				<tfoot><tr><td>${__("Total")}</td><td class="prev-num">${fmt(total)}</td></tr></tfoot>
+			</table>` : `<div class="prev-msg">${__("Nenhum.")}</div>`}
+		</div>`;
+
+	const bloco = (titulo, sub, d, comOrigem, extra) => `
+		<div class="prev-block">
+			<div class="prev-head">
+				<div><div class="prev-title">${titulo}</div><div class="prev-sub">${sub}</div></div>
+				${extra || ""}
+			</div>
+			<div class="prev-cols">
+				${tabela(__("Rendimentos"), d.rendimentos, d.bruto, comOrigem)}
+				${tabela(__("Descontos"), d.descontos, d.total_descontos, comOrigem)}
+			</div>
+			<div class="prev-net"><span>${__("Líquido a receber")}</span><b>${fmt(d.liquido)}</b></div>
+		</div>`;
+
+	const btn = `<button type="button" class="btn btn-xs btn-default" data-prev-refresh>${__("Actualizar")}</button>`;
+	let html = "";
+
+	if (r.processada) {
+		const p = r.processada;
+		html += bloco(__("Folha deste período (já processada)"),
+			`<a href="/app/salary-slip/${encodeURIComponent(p.name)}">${esc(p.name)}</a> · ${dt(p.start_date)} – ${dt(p.end_date)}`,
+			{ rendimentos: p.rendimentos, descontos: p.descontos, bruto: p.gross_pay, total_descontos: p.total_deduction, liquido: p.net_pay },
+			false, btn);
+	} else if (r.previsao) {
+		const p = r.previsao, i = p.info || {};
+		const chips = [
+			[__("Dias trabalhados"), `${i.dias_trabalhados ?? "—"} / ${i.dias_de_trabalho ?? "—"}`],
+			[__("Faltas"), `${i.faltas} (${i.faltas_justificadas} ${__("justif.")})`],
+			i.dobras ? [__("Dobras"), i.dobras] : null,
+			i.meias_dobras ? [__("Meias dobras"), i.meias_dobras] : null,
+			i.horas_extras ? [__("Horas extras"), i.horas_extras] : null,
+		].filter(Boolean);
+		html += bloco(__("Previsão — período actual"),
+			`${periodo} · ${esc(p.estrutura)} · ${__("calculado como a folha real, com os dados até hoje")}`,
+			p, true, btn);
+		html += `<div class="prev-chips">${chips.map(([k, v]) => `<span class="prev-chip">${k}: <b>${v}</b></span>`).join("")}</div>`;
+	} else {
+		html += `<div class="prev-block"><div class="prev-head"><div><div class="prev-title">${__("Previsão — período actual")}</div>
+			<div class="prev-sub">${periodo}</div></div>${btn}</div>
+			<div class="prev-aviso">${r.aviso || __("Sem dados.")}</div></div>`;
+	}
+	if (r.ultima) {
+		const u = r.ultima;
+		html += `<details class="prev-ultima"><summary>${__("Última folha submetida")}: ${esc(u.name)} (${dt(u.start_date)} – ${dt(u.end_date)}) — ${__("líquido")} <b>${fmt(u.net_pay)}</b></summary>
+			${bloco(__("Última folha submetida"), `<a href="/app/salary-slip/${encodeURIComponent(u.name)}">${esc(u.name)}</a>`,
+				{ rendimentos: u.rendimentos, descontos: u.descontos, bruto: u.gross_pay, total_descontos: u.total_deduction, liquido: u.net_pay }, false)}
+		</details>`;
+	}
+	return `<div class="sigos-prev">${html}</div>`;
+}
+
+function _previsao_inject_css() {
+	if (document.getElementById("sigos-prev-css")) return;
+	const css = `
+.sigos-prev { font-size: 13px; }
+.sigos-prev .prev-msg { color: var(--text-muted); font-style: italic; padding: 8px 0; }
+.sigos-prev .prev-block { border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; background: var(--card-bg); }
+.sigos-prev .prev-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.sigos-prev .prev-title { font-weight: 700; font-size: 14px; }
+.sigos-prev .prev-sub { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.sigos-prev .prev-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.sigos-prev .prev-col-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin-bottom: 4px; }
+.sigos-prev .prev-table { width: 100%; border-collapse: collapse; }
+.sigos-prev .prev-table td { padding: 6px 4px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+.sigos-prev .prev-table tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--border-color); }
+.sigos-prev .prev-table tr.is-info td { color: var(--text-muted); }
+.sigos-prev .prev-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sigos-prev .prev-origem { font-size: 11px; color: var(--text-muted); }
+.sigos-prev .prev-net { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg-green, #e4f5e9); font-size: 14px; }
+.sigos-prev .prev-net b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.sigos-prev .prev-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.sigos-prev .prev-chip { background: var(--bg-gray, #f3f3f3); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.sigos-prev .prev-aviso { padding: 10px 12px; border-radius: 8px; background: var(--bg-yellow, #fff6dd); margin-bottom: 12px; }
+.sigos-prev .prev-ultima summary { cursor: pointer; color: var(--text-muted); padding: 6px 0; }
+.sigos-prev .prev-ultima .prev-block { margin-top: 8px; }
+@media (max-width: 768px) { .sigos-prev .prev-cols { grid-template-columns: 1fr; } }
+`;
+	const s = document.createElement("style");
+	s.id = "sigos-prev-css";
+	s.textContent = css;
+	document.head.appendChild(s);
+}
 
 // ─── Gate: default-on, still togglable per SIGOS Settings (fetched once per session) ──
 function _rh360_setup(frm) {

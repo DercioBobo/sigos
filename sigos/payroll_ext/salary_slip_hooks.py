@@ -154,27 +154,40 @@ def _bloquear_salario_congelado(doc):
 		)
 
 
+def passos_folha():
+	"""The ordered before_validate steps as (function, origem, variavel). `origem` labels
+	the earnings/deductions rows a step adds or changes (None = computes fields only);
+	`variavel` = the value builds up during the period. Single source of truth for the
+	real payroll (before_validate) AND the Employee salary preview
+	(previsao_salario), so the preview can never drift from what payroll does.
+	Add a new step HERE, not in before_validate."""
+	return [
+		(_bloquear_salario_congelado, None, False),
+		(_validar_periodo_sem_sobreposicao, None, False),   # fail fast, before any computation
+		(_add_project_subsidios, "Contrato", False),
+		(_add_subsidio_arma, "Subsídio de Arma", False),
+		(_add_subsidios_categoria_funcao, "Categoria / Função", False),
+		(_add_subsidios_fixos, "Subsídio Fixo", False),     # administrativos: Employee.custom_subsidios_fixos
+		(_add_remuneracoes, "Outras Remunerações", False),  # Outras Remuneracoes → earnings
+		(_set_dias_de_trabalho, None, False),               # divisor — must run before the deduction
+		(_compute_faltas, None, False),                     # Ausencias / Falta Administrativa
+		(_add_deducoes, "Outras Deduções", False),
+		(_add_emprestimos, "Empréstimo", False),            # Emprestimo → deductions
+		(_add_reclamacao, "Retroativo", False),
+		(_compute_justificadas, None, False),
+		(_compute_faltas_nao_justificadas, None, False),
+		(_add_faltas_deduction, "Faltas", True),            # uses the configured method
+		(_add_dobras, "Dobras", True),                      # extra pay for covered shifts (earning)
+		(_add_meia_dobra, "Meias Dobras", True),            # extra pay for HALF covered shifts (earning)
+		(_add_horas_extras, "Horas Extras", True),          # extra pay for folga guard called in (earning)
+		(_add_proporcional_admissao_demissao, "Dias Não Pagos", True),  # partial month / baixa / abandono
+		(_compute_dias_trabalhados, None, False),
+	]
+
+
 def before_validate(doc, method):
-	_bloquear_salario_congelado(doc)
-	_validar_periodo_sem_sobreposicao(doc)     # fail fast, before any computation
-	_add_project_subsidios(doc)
-	_add_subsidio_arma(doc)
-	_add_subsidios_categoria_funcao(doc)
-	_add_subsidios_fixos(doc)           # administrativos: Employee.custom_subsidios_fixos
-	_add_remuneracoes(doc)              # Outras Remuneracoes → earnings
-	_set_dias_de_trabalho(doc)          # divisor — must run before the deduction
-	_compute_faltas(doc)                # from Ausencias only
-	_add_deducoes(doc)
-	_add_emprestimos(doc)               # Emprestimo → deductions
-	_add_reclamacao(doc)
-	_compute_justificadas(doc)
-	_compute_faltas_nao_justificadas(doc)
-	_add_faltas_deduction(doc)          # uses the configured method
-	_add_dobras(doc)                    # extra pay for covered shifts (earning)
-	_add_meia_dobra(doc)                # extra pay for HALF covered shifts (earning)
-	_add_horas_extras(doc)              # extra pay for folga guard called in (earning)
-	_add_proporcional_admissao_demissao(doc)   # prorate base for partial-month employment
-	_compute_dias_trabalhados(doc)
+	for passo, _origem, _variavel in passos_folha():
+		passo(doc)
 
 
 # ─── Subsídios ──────────────────────────────────────────────────────────────────

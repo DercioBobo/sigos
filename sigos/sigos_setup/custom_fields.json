@@ -970,5 +970,25 @@
   "label": "Subsídios Fixos",
   "permlevel": 2,
   "insert_after": "custom_sec_subsidios_fixos"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_sec_previsao_salario",
+  "fieldtype": "Section Break",
+  "label": "Rendimentos e Descontos",
+  "permlevel": 2,
+  "insert_after": "custom_subsidios_fixos"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_previsao_salario",
+  "fieldtype": "HTML",
+  "label": "Rendimentos e Descontos",
+  "permlevel": 2,
+  "insert_after": "custom_sec_previsao_salario"
  }
 ]
