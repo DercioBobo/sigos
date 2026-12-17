@@ -9,6 +9,9 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "sec_deck",
+  "deck_falta",
+  "sec_dados",
   "naming_series",
   "funcionario",
   "nome_do_funcionario",
@@ -26,10 +29,26 @@
  ],
  "fields": [
   {
+   "fieldname": "sec_deck",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "deck_falta",
+   "fieldtype": "HTML",
+   "label": "Quadro"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sec_dados",
+   "fieldtype": "Section Break",
+   "label": "Dados"
+  },
+  {
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Série",
    "options": "FA-.YY.-.##",
+   "default": "FA-.YY.-.##",
    "reqd": 1,
    "set_only_once": 1
   },
@@ -131,7 +150,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-18 10:00:00.000000",
+ "modified": "2026-12-18 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payroll Ext",
  "name": "Falta Administrativa",

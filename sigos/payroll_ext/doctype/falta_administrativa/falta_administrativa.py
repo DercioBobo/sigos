@@ -1,7 +1,54 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import date_diff, getdate
+from frappe.utils import date_diff, flt, getdate
+
+
+@frappe.whitelist()
+def get_contexto(funcionario, data=None, excluir=None):
+	"""Deck context: who the employee is, their faltas in the payroll period that
+	contains `data` (dia_corte_folha aware) and the estimated value of one falta,
+	priced like the payslip does (SIGOS Settings.metodo_calculo_faltas)."""
+	frappe.has_permission("Falta Administrativa", "read", throw=True)
+	from sigos.administrativos import ssa_em_vigor
+	from sigos.payroll_ext.previsao_salario import periodo_actual
+
+	emp = frappe.db.get_value(
+		"Employee", funcionario,
+		["employee_name", "department", "designation", "custom_vigilante", "status"], as_dict=True,
+	)
+	if not emp:
+		return None
+	ini, fim = periodo_actual(data)
+	faltas = frappe.get_all(
+		"Falta Administrativa",
+		filters={
+			"funcionario": funcionario, "docstatus": 1,
+			"data_inicio": ["between", [ini, fim]], "name": ["!=", excluir or ""],
+		},
+		fields=["n_de_faltas", "justificada"],
+	)
+
+	s = frappe.get_cached_doc("SIGOS Settings")
+	if (s.metodo_calculo_faltas or "Proporcional ao Salário") == "Valor Fixo por Falta":
+		valor_falta = flt(s.valor_fixo_por_falta)
+	else:
+		ssa = ssa_em_vigor(funcionario)
+		base = flt(ssa.base) if ssa else 0
+		divisor = 30 if (s.base_dias_de_trabalho or "30 Dias (Mês Comercial)") == "30 Dias (Mês Comercial)" \
+			else date_diff(fim, ini) + 1
+		valor_falta = base / divisor if divisor else 0
+
+	return {
+		"employee_name": emp.employee_name,
+		"department": emp.department,
+		"designation": emp.designation,
+		"vigilante": emp.custom_vigilante,
+		"periodo": {"inicio": ini, "fim": fim},
+		"faltas_periodo": sum(flt(f.n_de_faltas) for f in faltas),
+		"nao_justificadas_periodo": sum(flt(f.n_de_faltas) for f in faltas if not f.justificada),
+		"valor_por_falta": round(valor_falta, 2),
+	}
 
 
 class FaltaAdministrativa(Document):
