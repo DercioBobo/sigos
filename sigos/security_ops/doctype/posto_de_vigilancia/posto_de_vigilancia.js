@@ -148,7 +148,7 @@ function _encerrar_posto(frm) {
 							<ul style="margin:6px 0">
 								<li>${__("Enviar <b>{0}</b> vigilante(s) para <b>Reserva</b> (disponíveis, não demitidos)", [guards.length])}</li>
 								<li>${__("Arquivar as escalas activas (deixam de gerar)")}</li>
-								<li>${__("Inactivar o posto")}</li>
+								<li>${__("Inactivar o posto e colocar o <b>Nº de vigilantes a 0</b> (deixa de aparecer como desfalcado)")}</li>
 							</ul>
 							${lista}
 						</div>` },

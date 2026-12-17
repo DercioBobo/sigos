@@ -97,34 +97,46 @@ function _qd_aplicar_salario(vigilante, vals, confirmar_reducao, on_done) {
 // ─── Definir Salário (Administrativo) ──────────────────────────────────────
 // Admin-side equivalent for an Employee with NO Vigilante — no contract/regime
 // to resolve or revert to, so it's just a straight Currency value against the
-// current Salary Structure Assignment base. Same pay-cut confirm loop as the
+// current Salary Structure Assignment base, plus the Salary Structure (e.g. one
+// without INSS) and the effective date. Same pay-cut confirm loop as the
 // Vigilante dialog.
-sigos.quick_docs.definir_salario_administrativo = function (employee, atual, on_done) {
+sigos.quick_docs.definir_salario_administrativo = function (employee, atual, on_done, estrutura_atual) {
 	const d = new frappe.ui.Dialog({
-		title: __("Definir Salário Base"),
+		title: __("Definir Salário / Estrutura"),
 		fields: [
 			{ fieldtype: "HTML", options: `<p class="text-muted" style="margin-bottom:10px">${__(
-				"Salário base actual: <b>{0}</b>.", [format_currency(atual || 0)])}</p>` },
+				"Salário base actual: <b>{0}</b>{1}.", [format_currency(atual || 0),
+					estrutura_atual ? ` — ${frappe.utils.escape_html(estrutura_atual)}` : ""])}</p>` },
 			{ fieldname: "valor", fieldtype: "Currency", label: __("Salário Base"), default: atual, reqd: 1 },
+			{ fieldname: "estrutura", fieldtype: "Link", options: "Salary Structure", label: __("Estrutura Salarial"),
+				default: estrutura_atual,
+				get_query: () => ({ filters: { docstatus: 1, is_active: "Yes" } }),
+				description: __("Vazio = a actual, ou a Estrutura Salarial Padrão (SIGOS Settings).") },
+			// First salary (nothing in force yet): empty = the admission date, so the
+			// admission month is covered; otherwise today.
+			{ fieldname: "data_efectiva", fieldtype: "Date", label: __("Efectivo a partir de"),
+				default: atual ? frappe.datetime.get_today() : null,
+				description: __("Vazio = hoje, ou a data de admissão se for o primeiro salário.") },
 		],
 		primary_action_label: __("Aplicar"),
 		primary_action(vals) {
 			d.hide();
-			_qd_aplicar_salario_administrativo(employee, vals.valor, 0, on_done);
+			_qd_aplicar_salario_administrativo(employee, vals, 0, on_done);
 		},
 	});
 	d.show();
 };
 
-function _qd_aplicar_salario_administrativo(employee, valor, confirmar_reducao, on_done) {
+function _qd_aplicar_salario_administrativo(employee, vals, confirmar_reducao, on_done) {
 	frappe.xcall("sigos.api.definir_salario_administrativo", {
-		employee, valor, confirmar_reducao,
+		employee, valor: vals.valor, estrutura: vals.estrutura || null,
+		data_efectiva: vals.data_efectiva || null, confirmar_reducao,
 	}).then((r) => {
 		if (r && r.requires_confirm) {
 			frappe.confirm(
 				__("Está a <b>reduzir</b> o salário base de <b>{0}</b> para <b>{1}</b>. Confirmar a redução?",
 					[format_currency(r.atual), format_currency(r.novo)]),
-				() => _qd_aplicar_salario_administrativo(employee, valor, 1, on_done),
+				() => _qd_aplicar_salario_administrativo(employee, vals, 1, on_done),
 			);
 			return;
 		}

@@ -1,0 +1,68 @@
+{
+ "actions": [],
+ "creation": "2026-12-18 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "salary_component",
+  "valor",
+  "desde",
+  "ate",
+  "observacao"
+ ],
+ "fields": [
+  {
+   "fieldname": "salary_component",
+   "fieldtype": "Link",
+   "label": "Subsídio (Componente)",
+   "options": "Salary Component",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "valor",
+   "fieldtype": "Currency",
+   "label": "Valor Mensal",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "desde",
+   "fieldtype": "Date",
+   "label": "De",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Vazio = desde sempre."
+  },
+  {
+   "fieldname": "ate",
+   "fieldtype": "Date",
+   "label": "Até",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Vazio = sem fim."
+  },
+  {
+   "fieldname": "observacao",
+   "fieldtype": "Data",
+   "label": "Observação",
+   "in_list_view": 1,
+   "columns": 2
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-18 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Payroll Ext",
+ "name": "Subsidio Fixo Funcionario",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "app": "sigos"
+}

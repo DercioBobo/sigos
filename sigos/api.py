@@ -786,6 +786,7 @@ def get_vagas_desfalcadas(periodo=None, grupo_delegados=None):
 		LEFT JOIN `tabRotatividade` r ON r.name = vp.origem_rotatividade
 		LEFT JOIN `tabOperacao De Rotatividade` oper ON oper.name = r.abreviatura_op
 		WHERE vp.estado = 'Aberta'
+		  AND IFNULL(p.estado, 'Activo') != 'Inactivo'
 		  {periodo_where}
 		{extra}
 		ORDER BY p.nome_do_posto
@@ -3136,91 +3137,24 @@ def definir_salario_base_bulk(vigilantes, valor, confirmar_reducao=0):
 
 
 @frappe.whitelist()
-def definir_salario_administrativo(employee, valor, confirmar_reducao=0):
+def definir_salario_administrativo(employee, valor=None, confirmar_reducao=0, estrutura=None, data_efectiva=None):
 	"""
 	Admin-side equivalent of definir_salario_base for an Employee with NO Vigilante
-	(administrativo) — there's no contract/regime to resolve, so this just writes
-	the given value straight to a Salary Structure Assignment. A Vigilante-linked
-	Employee must use definir_salario_base instead (via the Vigilante), so the
-	one-way pay floor (Vigilante._reter_salario_mais_alto) keeps governing them.
+	(administrativo) — there's no contract/regime to resolve, so this writes the
+	value (and optionally a different Salary Structure / effective date) straight
+	to a Salary Structure Assignment. A Vigilante-linked Employee must use
+	definir_salario_base instead (via the Vigilante), so the one-way pay floor
+	(Vigilante._reter_salario_mais_alto) keeps governing them.
 
+	estrutura defaults to the one in force, else SIGOS Settings.estrutura_salarial_padrao;
+	data_efectiva defaults to today (or the admission date for a first assignment).
 	Same pay-cut safety: if the new base is LOWER than the current SSA base,
 	nothing is written — returns {"requires_confirm": 1, "atual", "novo"} so the
 	caller can confirm before re-calling with confirmar_reducao=1.
+	Implementation: sigos.administrativos (shared with the bulk page).
 	"""
-	frappe.only_for(PAPEIS_SALARIO)
-	from frappe.utils import flt, getdate, today
-
-	emp = frappe.db.get_value("Employee", employee, ["custom_vigilante", "date_of_joining", "company"], as_dict=True)
-	if not emp:
-		frappe.throw(_("Funcionário {0} não encontrado.").format(employee))
-	if emp.custom_vigilante:
-		frappe.throw(
-			_("Este Funcionário está ligado ao Vigilante <b>{0}</b> — defina o salário "
-			  "por lá para manter o piso de salário aplicado nas movimentações.").format(emp.custom_vigilante),
-			title=_("Tem Vigilante Associado"),
-		)
-
-	valor = flt(valor)
-	if valor <= 0:
-		frappe.throw(_("Indique um salário maior que zero."), title=_("Valor Inválido"))
-
-	existing = frappe.get_all(
-		"Salary Structure Assignment",
-		filters={"employee": employee, "docstatus": ["<", 2]},
-		fields=["name", "base", "docstatus", "from_date"],
-		order_by="from_date desc",
-		limit=1,
-	)
-	atual = flt(existing[0].base) if existing else 0
-	if existing and valor == atual:
-		return {"base": valor}
-	if existing and valor < atual and not int(confirmar_reducao or 0):
-		return {"requires_confirm": 1, "atual": atual, "novo": valor}
-
-	estrutura = frappe.db.get_single_value("SIGOS Settings", "estrutura_salarial_padrao")
-	if not estrutura:
-		frappe.throw(_(
-			"Defina a <b>Estrutura Salarial Padrão</b> em SIGOS Settings antes de "
-			"atribuir o salário base."
-		), title=_("Estrutura Salarial em Falta"))
-
-	efetiva = today() if existing else (emp.date_of_joining or today())
-	if emp.date_of_joining and getdate(efetiva) < getdate(emp.date_of_joining):
-		efetiva = emp.date_of_joining
-
-	conta_pagar = frappe.db.get_single_value("SIGOS Settings", "payroll_payable_account")
-	dup = frappe.db.exists("Salary Structure Assignment", {
-		"employee": employee, "salary_structure": estrutura, "from_date": efetiva, "docstatus": ["<", 2],
-	})
-	if dup:
-		ssa = frappe.get_doc("Salary Structure Assignment", dup)
-		if ssa.docstatus != 0:
-			frappe.throw(_("Já existe uma Estrutura Salarial submetida em {0}.").format(efetiva))
-		ssa.base = valor
-		if conta_pagar:
-			ssa.payroll_payable_account = conta_pagar
-		ssa.save(ignore_permissions=True)
-		ssa.submit()
-	else:
-		ssa = frappe.get_doc({
-			"doctype": "Salary Structure Assignment",
-			"employee": employee,
-			"salary_structure": estrutura,
-			"from_date": efetiva,
-			"base": valor,
-			"company": emp.company,
-		})
-		if conta_pagar:
-			ssa.payroll_payable_account = conta_pagar
-		ssa.insert(ignore_permissions=True)
-		ssa.submit()
-
-	frappe.get_doc("Employee", employee).add_comment(
-		"Info", _("Salário base definido para <b>{0}</b>.").format(frappe.format_value(valor, {"fieldtype": "Currency"}))
-	)
-
-	return {"base": valor}
+	from sigos.administrativos import definir_salario
+	return definir_salario(employee, valor, estrutura, data_efectiva, confirmar_reducao)
 
 
 @frappe.whitelist()
@@ -3266,6 +3200,25 @@ def get_employee_hr360(employee):
 		faltas["mes_anterior"] = calcular_faltas_vigilante(vigilante, inicio_mes_ant, fim_mes_ant)
 		detalhe = calcular_faltas_detalhado(vigilante, add_months(today, -3), today)
 		faltas["recentes"] = list(reversed(detalhe))[:15]
+	elif frappe.db.table_exists("Falta Administrativa"):
+		# Administrativo: Falta Administrativa (1 falta per day, no turno).
+		def _soma(de, ate):
+			return flt(frappe.db.sql("""
+				SELECT COALESCE(SUM(n_de_faltas), 0) FROM `tabFalta Administrativa`
+				WHERE funcionario = %s AND docstatus = 1 AND data_inicio BETWEEN %s AND %s
+			""", (employee, de, ate))[0][0])
+		faltas["mes_atual"] = _soma(inicio_mes, fim_mes)
+		faltas["mes_anterior"] = _soma(inicio_mes_ant, fim_mes_ant)
+		faltas["recentes"] = [
+			{"data": r.data_inicio, "turno": None, "tipo_de_ausencia": "Falta Administrativa",
+			 "n_de_faltas": r.n_de_faltas, "tipo_justificacao": "Justificada" if r.justificada else None}
+			for r in frappe.get_all(
+				"Falta Administrativa",
+				filters={"funcionario": employee, "docstatus": 1, "data_inicio": [">=", add_months(today, -3)]},
+				fields=["data_inicio", "n_de_faltas", "justificada"],
+				order_by="data_inicio desc", limit=15,
+			)
+		]
 
 	# ─── Férias (ledger-correct, per Leave Type the employee actually holds) ───
 	ferias = []

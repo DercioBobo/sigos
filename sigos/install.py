@@ -18,6 +18,12 @@ def after_install():
 	_ensure_ferias_leave_type()
 	_seed_settings_defaults()
 	_garantir_perfil_faturacao()
+	_garantir_permissao_rh_employee()
+
+
+def _garantir_permissao_rh_employee():
+	from sigos.administrativos import garantir_permissao_rh_employee
+	garantir_permissao_rh_employee()
 
 
 def after_migrate():
@@ -40,6 +46,7 @@ def after_migrate():
 	_ensure_ferias_leave_type()
 	_seed_settings_defaults()
 	_garantir_perfil_faturacao()
+	_garantir_permissao_rh_employee()
 
 
 def _garantir_perfil_faturacao():

@@ -121,6 +121,11 @@ doc_events = {
 	"Payroll Entry": {
 		"before_validate": "sigos.payroll_ext.payroll_entry_hooks.before_validate",
 	},
+	# Employee tab "Salário & INSS": keep the read-only salary mirrors in step.
+	"Salary Structure Assignment": {
+		"on_submit": "sigos.administrativos.ao_mudar_ssa",
+		"on_cancel": "sigos.administrativos.ao_mudar_ssa",
+	},
 	# Live nudge for the Painel Operacional CCO (re-fetch when ground truth changes).
 	# These run IN ADDITION to each doctype's own controller handlers.
 	"Ausencias": {
@@ -164,6 +169,7 @@ jinja = {
 scheduler_events = {
 	"daily": [
 		"sigos.tasks.daily",
+		"sigos.administrativos.sincronizar_ssa_do_dia",
 	],
 	# Automatic monthly billing (no-op unless enabled in SIGOS Settings) — long queue,
 	# it can create one Sales Invoice per customer.

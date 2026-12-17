@@ -1,0 +1,207 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "naming_series:",
+ "creation": "2026-12-18 10:00:00.000000",
+ "description": "Faltas dos funcionários administrativos (sem Vigilante). Cada dia = 1 falta; as não justificadas são descontadas na folha de salário (componente Faltas).",
+ "doctype": "DocType",
+ "document_type": "Document",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "funcionario",
+  "nome_do_funcionario",
+  "departamento",
+  "col_break_1",
+  "data_inicio",
+  "data_fim",
+  "n_de_faltas",
+  "sec_justificacao",
+  "justificada",
+  "motivo",
+  "col_break_2",
+  "processado_em_folha",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Série",
+   "options": "FA-.YY.-.##",
+   "reqd": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "funcionario",
+   "fieldtype": "Link",
+   "label": "Funcionário",
+   "options": "Employee",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "Apenas administrativos (sem Vigilante). As faltas dos vigilantes registam-se em Ausências."
+  },
+  {
+   "fetch_from": "funcionario.employee_name",
+   "fieldname": "nome_do_funcionario",
+   "fieldtype": "Data",
+   "label": "Nome do Funcionário",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fetch_from": "funcionario.department",
+   "fieldname": "departamento",
+   "fieldtype": "Link",
+   "label": "Departamento",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "col_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "data_inicio",
+   "fieldtype": "Date",
+   "label": "Data (Início)",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "data_fim",
+   "fieldtype": "Date",
+   "label": "Até (inclusive)",
+   "description": "Deixe vazio para uma falta de um só dia."
+  },
+  {
+   "fieldname": "n_de_faltas",
+   "fieldtype": "Float",
+   "label": "Nº de Faltas",
+   "read_only": 1,
+   "precision": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sec_justificacao",
+   "fieldtype": "Section Break",
+   "label": "Justificação"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "0",
+   "fieldname": "justificada",
+   "fieldtype": "Check",
+   "label": "Justificada (não desconta no salário)",
+   "in_standard_filter": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "motivo",
+   "fieldtype": "Small Text",
+   "label": "Motivo / Observações"
+  },
+  {
+   "fieldname": "col_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "processado_em_folha",
+   "fieldtype": "Link",
+   "label": "Processado na Folha",
+   "options": "Salary Slip",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Folha de salário que já descontou/contou esta falta."
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Falta Administrativa",
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-18 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Payroll Ext",
+ "name": "Falta Administrativa",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "SIGOS Manager",
+   "share": 1,
+   "write": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Aprovador RH",
+   "share": 0,
+   "write": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "RH Normal",
+   "share": 0,
+   "write": 1,
+   "submit": 0,
+   "cancel": 0
+  }
+ ],
+ "sort_field": "data_inicio",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "nome_do_funcionario",
+ "track_changes": 1,
+ "app": "sigos"
+}

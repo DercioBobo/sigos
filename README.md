@@ -91,6 +91,13 @@ Salary-Slip-driven (`payroll_ext/salary_slip_hooks.py`).
 - Faltas deduction is computed in Python, so the **"Faltas" Salary Component must NOT be formula-based** in ERPNext.
 - Earnings: subsídios / arma / Outras Remuneracoes / retroativo. Deductions: Outras Deducoes / Emprestimo / Faltas.
 
+### Administrativos (Employees with no Vigilante)
+**Administrativo vs vigilante:** an Employee with `custom_vigilante` set is a vigilante (`FUNC-` series); empty = administrativo (`ADM-` series). Logic in `administrativos.py`.
+- **Faltas** → doctype **Falta Administrativa** (1 falta per day, `justificada` flag). Read by the Salary Slip hooks into the same Faltas deduction; stamped `processado_em_folha` on slip submit, cleared on cancel.
+- **Employee tab "Salário & INSS"** (permlevel 2 — only System Manager, SIGOS Manager, Aprovador RH, RH Normal, HR Manager; granted by `garantir_permissao_rh_employee` in `after_migrate`): Regime INSS, read-only mirrors of the SSA in force (synced on SSA submit/cancel + daily), "Alterar Salário / Estrutura" button, and **Subsídios Fixos** (admins only → earnings on every slip).
+- **Page "Salários Administrativos"** — bulk salary / structure / Regime INSS.
+- **INSS is configured in the Salary Structure, not in code.** HRMS merges the Employee into the formula context, so on the INSS deduction row use e.g. condition `custom_regime_inss != "Isento"` (and a different rate for `"Pensionista"` in the formula if needed). IRPS formulas that subtract INSS stay consistent automatically.
+
 ### Vigilante timeline
 Every operational doc writes an Info Comment against the Vigilante via `timeline.py registar(vigilante, texto, origem)` (never throws). New operations should call `registar` too.
 

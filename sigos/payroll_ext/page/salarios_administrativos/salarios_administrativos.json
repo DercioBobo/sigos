@@ -1,0 +1,16 @@
+{
+ "content": null,
+ "doctype": "Page",
+ "module": "Payroll Ext",
+ "name": "salarios-administrativos",
+ "page_name": "salarios-administrativos",
+ "standard": "Yes",
+ "system_page": 0,
+ "title": "Salários Administrativos",
+ "roles": [
+  { "role": "System Manager" },
+  { "role": "SIGOS Manager" },
+  { "role": "Aprovador RH" },
+  { "role": "RH Normal" }
+ ]
+}

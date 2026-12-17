@@ -3,6 +3,14 @@ from frappe import _
 from frappe.model.document import Document
 
 
+def cancelar_vagas_abertas(posto):
+	"""Cancel every open Vaga De Posto of a posto (it was encerrado/inactivated)."""
+	for nome in frappe.get_all(
+		"Vaga De Posto", filters={"posto_de_vigilancia": posto, "estado": "Aberta"}, pluck="name"
+	):
+		frappe.db.set_value("Vaga De Posto", nome, "estado", "Cancelada", update_modified=False)
+
+
 class PostoDeVigilancia(Document):
 
 	def autoname(self):
@@ -29,6 +37,14 @@ class PostoDeVigilancia(Document):
 	def validate(self):
 		self._preencher_nome_financeiro()
 		self._validar_temporario()
+		self._zerar_vagas_se_inactivo()
+
+	def _zerar_vagas_se_inactivo(self):
+		"""An encerrado/Inactivo posto needs nobody: Nº de vigilantes -> 0, so it
+		never reads as Desfalcado (status_ocupacao becomes Sem Limite via
+		_tratar_vagas). Reactivating means setting the vagas again by hand."""
+		if self.estado == "Inactivo" and self.numero_de_vagas:
+			self.numero_de_vagas = 0
 
 	def after_insert(self):
 		self._recalcular_ocupacao()
@@ -128,6 +144,9 @@ class PostoDeVigilancia(Document):
 			for e in escalas:
 				frappe.db.set_value("Escala Do Vigilante", e, "estado", "Arquivado", update_modified=False)
 
+			# Open vagas of a closed posto are not a desfalque anymore (Vigilantes de Hoje).
+			cancelar_vagas_abertas(self.name)
+
 			vigs = frappe.db.count("Vigilante", {"posto_de_vigilancia": self.name, "status": "Activo"})
 
 			msg = []
@@ -151,6 +170,13 @@ class PostoDeVigilancia(Document):
 					_("Posto reactivado. Existem {0} escala(s) arquivada(s) — reactive-as "
 					  "manualmente se quiser retomar a geração.").format(arquivadas),
 					indicator="blue",
+					alert=True,
+				)
+			if not self.numero_de_vagas:
+				frappe.msgprint(
+					_("Posto reactivado com <b>Nº de vigilantes = 0</b> (foi zerado no encerramento). "
+					  "Defina o número de vigilantes do posto."),
+					indicator="orange",
 					alert=True,
 				)
 

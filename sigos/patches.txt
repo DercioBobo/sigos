@@ -40,3 +40,5 @@ sigos.patches.perfis_de_faturacao
 sigos.patches.nome_faturacao_categorias
 sigos.patches.backfill_turnos_extras_nome_vigilante
 sigos.patches.enquadramento_legal_infracoes
+sigos.patches.zerar_vagas_postos_inactivos
+sigos.patches.backfill_employee_salario_actual

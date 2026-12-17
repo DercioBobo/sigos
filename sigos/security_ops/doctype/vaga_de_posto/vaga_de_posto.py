@@ -24,7 +24,10 @@ def abrir_vaga(posto, regime, turno, vigilante_anterior=None, origem_rotatividad
 	Idempotent per slot AND leaving guard: on a Calendário de Equipas escala several
 	guards share one team slot, so two of them leaving are two vagas. The team
 	(turno_equipa) is recorded for the board ("Falta 1 — Equipa 2").
+	An Inactivo (encerrado) posto never opens vagas — nobody is needed there.
 	"""
+	if frappe.db.get_value("Posto De Vigilancia", posto, "estado") == "Inactivo":
+		return None
 	equipa = _equipa_do_slot(posto, regime, turno)
 	filtros = {"posto_de_vigilancia": posto, "regime": regime, "turno": turno, "estado": "Aberta"}
 	if equipa and vigilante_anterior:

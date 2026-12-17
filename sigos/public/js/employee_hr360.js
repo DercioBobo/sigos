@@ -13,11 +13,34 @@ let _rh360_data = {};       // employee name -> last fetched payload
 let _rh360_tab = {};        // employee name -> active tab key
 
 frappe.ui.form.on("Employee", {
+	setup(frm) {
+		// Tab "Salário & INSS": fixed subsídios are earnings only.
+		frm.set_query("salary_component", "custom_subsidios_fixos", () => ({ filters: { type: "Earning" } }));
+	},
 	refresh(frm) {
 		_rh360_setup(frm);
 		if (!frm.is_new() && frm.doc.custom_vigilante) {
 			frm.add_custom_button(__("Ver Histórico"), () => sigos.historico.abrir(frm.doc.custom_vigilante));
 		}
+		if (frm.fields_dict.custom_salario_base_actual && frm.doc.custom_vigilante) {
+			frm.set_df_property("custom_salario_base_actual", "description",
+				__("Vigilante: o salário é gerido no Vigilante (contrato/regime). O botão abre o mesmo diálogo."));
+		}
+	},
+	// Tab "Salário & INSS" (permlevel 2 — HR only)
+	custom_btn_alterar_salario(frm) {
+		if (frm.is_dirty()) {
+			frappe.msgprint(__("Grave o funcionário antes de alterar o salário."));
+			return;
+		}
+		const recarregar = () => frm.reload_doc();
+		if (frm.doc.custom_vigilante) {
+			sigos.quick_docs.definir_salario(frm.doc.custom_vigilante, recarregar);
+			return;
+		}
+		sigos.quick_docs.definir_salario_administrativo(
+			frm.doc.name, frm.doc.custom_salario_base_actual || 0, recarregar,
+			frm.doc.custom_estrutura_salarial_actual);
 	},
 });
 
@@ -67,10 +90,10 @@ function _rh360_build(frm, w, data) {
 		<div id="sigos-emp360" data-doc="${frm.doc.name}">
 			<div class="emp360-head">
 				<div class="emp360-title">${__("Painel RH 360")}</div>
-				${!data.vigilante ? `<span class="emp360-note">${__("Sem Vigilante (SIGOS) associado — faltas indisponíveis.")}</span>` : ""}
+				${!data.vigilante ? `<span class="emp360-note">${__("Administrativo — faltas registadas em Falta Administrativa.")}</span>` : ""}
 			</div>
 			<div class="emp360-tiles">
-				${_rh360_tile("t-aus", data.vigilante ? data.faltas.mes_atual : "—", __("Faltas Este Mês"))}
+				${_rh360_tile("t-aus", data.faltas.mes_atual, __("Faltas Este Mês"))}
 				${_rh360_tile("t-fer", _rh360_ferias_resumo(data.ferias), __("Saldo de Férias"))}
 				${_rh360_tile("t-sal", format_currency(data.salario.base_resolvida), __("Salário Base"))}
 				${_rh360_tile("t-ded", _rh360_deducoes_resumo(data), __("Deduções/Empréstimos Activos"))}
@@ -221,6 +244,7 @@ function _rh360_tab_acoes(frm, w, data, $b) {
 			<button type="button" class="emp360-action-btn" data-act="emprestimo">${__("Novo Empréstimo")}</button>
 			<button type="button" class="emp360-action-btn" data-act="remuneracao">${__("Novo Provento")}</button>
 			<button type="button" class="emp360-action-btn" data-act="reclamacao">${__("Nova Reclamação de Salário")}</button>
+			${!data.vigilante ? `<button type="button" class="emp360-action-btn" data-act="falta">${__("Registar Falta")}</button>` : ""}
 		</div>
 		<p class="emp360-muted" style="margin-top:10px">${__("As deduções, empréstimos, proventos e reclamações são criados como Rascunho — seguem o fluxo de aprovação normal (Pendente → Aprovado).")}</p>`);
 
@@ -231,6 +255,7 @@ function _rh360_tab_acoes(frm, w, data, $b) {
 		if (act === "emprestimo") return _rh360_novo_emprestimo(frm);
 		if (act === "remuneracao") return _rh360_novo_remuneracao(frm);
 		if (act === "reclamacao") return _rh360_novo_reclamacao(frm);
+		if (act === "falta") return frappe.new_doc("Falta Administrativa", { funcionario: frm.doc.name });
 	});
 }
 
@@ -261,8 +286,9 @@ function _rh360_definir_salario(frm) {
 		sigos.quick_docs.definir_salario(vigilante, () => _rh360_render(frm));
 		return;
 	}
-	const atual = (_rh360_data[frm.doc.name] && _rh360_data[frm.doc.name].salario.base_resolvida) || 0;
-	sigos.quick_docs.definir_salario_administrativo(frm.doc.name, atual, () => _rh360_render(frm));
+	const sal = (_rh360_data[frm.doc.name] && _rh360_data[frm.doc.name].salario) || {};
+	sigos.quick_docs.definir_salario_administrativo(frm.doc.name, sal.base_resolvida || 0,
+		() => frm.reload_doc(), sal.ssa_atual && sal.ssa_atual.salary_structure);
 }
 
 // ─── Self-injected CSS (ASCII only) — same dark-deck language as the Ausências

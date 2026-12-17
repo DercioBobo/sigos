@@ -160,6 +160,7 @@ def before_validate(doc, method):
 	_add_project_subsidios(doc)
 	_add_subsidio_arma(doc)
 	_add_subsidios_categoria_funcao(doc)
+	_add_subsidios_fixos(doc)           # administrativos: Employee.custom_subsidios_fixos
 	_add_remuneracoes(doc)              # Outras Remuneracoes → earnings
 	_set_dias_de_trabalho(doc)          # divisor — must run before the deduction
 	_compute_faltas(doc)                # from Ausencias only
@@ -344,6 +345,43 @@ def _add_subsidios_categoria_funcao(doc):
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao adicionar subsídios de categoria/função: {e}",
+			"SIGOS Salary Slip Hooks",
+		)
+
+
+def _add_subsidios_fixos(doc):
+	"""Administrativos (no Vigilante): the fixed monthly subsídios set on the Employee
+	tab "Salário & INSS" (custom_subsidios_fixos). A row applies when its optional
+	De/Até window overlaps the slip period (empty = open-ended), so HR can change a
+	subsídio over time without touching already-submitted slips. De-duped by Salary
+	Component like every other earning here. Vigilantes get theirs from
+	projecto/categoria instead."""
+	if doc.custom_vigilante or not doc.employee or not doc.start_date or not doc.end_date:
+		return
+	if not frappe.db.table_exists("Subsidio Fixo Funcionario"):
+		return
+	try:
+		linhas = frappe.get_all(
+			"Subsidio Fixo Funcionario",
+			filters={"parenttype": "Employee", "parent": doc.employee, "parentfield": "custom_subsidios_fixos"},
+			fields=["salary_component", "valor", "desde", "ate"],
+			order_by="idx asc",
+		)
+		inicio, fim = getdate(doc.start_date), getdate(doc.end_date)
+		existentes = {e.salary_component for e in doc.earnings}
+		for linha in linhas:
+			componente = linha.salary_component
+			if not componente or not flt(linha.valor) or componente in existentes:
+				continue
+			if (linha.desde and getdate(linha.desde) > fim) or (linha.ate and getdate(linha.ate) < inicio):
+				continue
+			if not frappe.db.exists("Salary Component", componente):
+				continue
+			doc.append("earnings", {"salary_component": componente, "amount": flt(linha.valor)})
+			existentes.add(componente)
+	except Exception as e:
+		frappe.log_error(
+			f"SalarySlip {doc.name}: erro ao adicionar subsídios fixos: {e}",
 			"SIGOS Salary Slip Hooks",
 		)
 
@@ -548,7 +586,8 @@ def _compute_faltas(doc):
 
 	custom_vigilante = doc.custom_vigilante
 	if not custom_vigilante:
-		doc.custom_faltas_no_mes = 0
+		# Administrativo: Falta Administrativa (1 per day), same roll-forward rule.
+		doc.custom_faltas_no_mes = sum(flt(f.n_de_faltas) for f in _faltas_admin_pendentes(doc))
 		return
 
 	try:
@@ -563,6 +602,34 @@ def _compute_faltas(doc):
 			f"SalarySlip {doc.name}: erro ao computar faltas: {e}",
 			"SIGOS Salary Slip Hooks",
 		)
+
+
+def _faltas_admin_pendentes(doc):
+	"""Submitted Falta Administrativa of this administrativo not yet processed in a
+	submitted slip, starting up to the slip's end_date (no lower bound — a falta filed
+	after its period's slip was submitted rolls into this one, as with Ausencias).
+	A falta stamped by a slip that was later cancelled counts as pending again."""
+	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Falta Administrativa"):
+		return []
+	try:
+		filtros = {"funcionario": doc.employee, "docstatus": 1, "data_inicio": ["<=", doc.end_date]}
+		filtros.update(_aprovado_filter("Falta Administrativa"))
+		faltas = frappe.get_all(
+			"Falta Administrativa", filters=filtros,
+			fields=["name", "data_inicio", "n_de_faltas", "justificada", "processado_em_folha"],
+		)
+		return [
+			f for f in faltas
+			if not f.processado_em_folha
+			or f.processado_em_folha == doc.name
+			or frappe.db.get_value("Salary Slip", f.processado_em_folha, "docstatus") != 1
+		]
+	except Exception as e:
+		frappe.log_error(
+			f"SalarySlip {doc.name}: erro ao ler Faltas Administrativas: {e}",
+			"SIGOS Salary Slip Hooks",
+		)
+		return []
 
 
 def _marcar_faltas_processadas(doc):
@@ -582,6 +649,11 @@ def _marcar_faltas_processadas(doc):
 	from an already-closed prior period (it was filed too late for that period's
 	own, already-submitted slip) — flagged with a clear, non-blocking message.
 	"""
+	if not doc.custom_vigilante and doc.end_date:
+		for f in _faltas_admin_pendentes(doc):
+			frappe.db.set_value("Falta Administrativa", f.name, "processado_em_folha", doc.name,
+				update_modified=False)
+		return
 	if not doc.custom_vigilante or not doc.end_date:
 		return
 	try:
@@ -637,6 +709,12 @@ def _desmarcar_faltas_processadas(doc):
 				"Tabela Ausencia", row_name, "processado_em_folha", None,
 				update_modified=False,
 			)
+		if frappe.db.table_exists("Falta Administrativa"):
+			for nome in frappe.get_all(
+				"Falta Administrativa", filters={"processado_em_folha": doc.name}, pluck="name",
+			):
+				frappe.db.set_value("Falta Administrativa", nome, "processado_em_folha", None,
+					update_modified=False)
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao reverter faltas processadas: {e}",
@@ -650,7 +728,10 @@ def _compute_justificadas(doc):
 	# keying on it would silently miss justifications whenever the Vigilante→Employee
 	# link is empty/stale, over-deducting the guard.
 	if not doc.custom_vigilante:
-		doc.custom_faltas_justificadas = 0
+		# Administrativo: the justificada flag on each Falta Administrativa.
+		doc.custom_faltas_justificadas = sum(
+			flt(f.n_de_faltas) for f in _faltas_admin_pendentes(doc) if f.justificada
+		)
 		return
 
 	inicio = doc.custom_dia_da_falta_inicio

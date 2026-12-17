@@ -866,5 +866,109 @@
   "label": "Linhas Adicionais",
   "description": "Outras linhas na factura de cada contrato que não tenha as suas.",
   "insert_after": "custom_tarifas_regime"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_salario_tab",
+  "fieldtype": "Tab Break",
+  "label": "Salário & INSS",
+  "permlevel": 2,
+  "insert_after": "custom_rh360_panel"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_regime_inss",
+  "fieldtype": "Select",
+  "label": "Regime INSS",
+  "options": "Normal\nIsento\nPensionista",
+  "default": "Normal",
+  "permlevel": 2,
+  "in_standard_filter": 1,
+  "description": "Normal = desconta INSS; Isento = não desconta; Pensionista = regime de pensionista. Lido pela condição/fórmula do componente INSS na Estrutura Salarial.",
+  "insert_after": "custom_salario_tab"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_btn_alterar_salario",
+  "fieldtype": "Button",
+  "label": "Alterar Salário / Estrutura",
+  "permlevel": 2,
+  "insert_after": "custom_regime_inss"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_col_salario",
+  "fieldtype": "Column Break",
+  "permlevel": 2,
+  "insert_after": "custom_btn_alterar_salario"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_salario_base_actual",
+  "fieldtype": "Currency",
+  "label": "Salário Base Actual",
+  "read_only": 1,
+  "permlevel": 2,
+  "no_copy": 1,
+  "description": "Da Salary Structure Assignment em vigor (actualizado automaticamente).",
+  "insert_after": "custom_col_salario"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_estrutura_salarial_actual",
+  "fieldtype": "Link",
+  "options": "Salary Structure",
+  "label": "Estrutura Salarial Actual",
+  "read_only": 1,
+  "permlevel": 2,
+  "no_copy": 1,
+  "insert_after": "custom_salario_base_actual"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_salario_desde",
+  "fieldtype": "Date",
+  "label": "Em Vigor Desde",
+  "read_only": 1,
+  "permlevel": 2,
+  "no_copy": 1,
+  "insert_after": "custom_estrutura_salarial_actual"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_sec_subsidios_fixos",
+  "fieldtype": "Section Break",
+  "label": "Subsídios Fixos Mensais",
+  "permlevel": 2,
+  "depends_on": "eval:!doc.custom_vigilante",
+  "description": "Só administrativos: entram todos os meses na folha de salário. Os subsídios dos vigilantes vêm do contrato/categoria.",
+  "insert_after": "custom_salario_desde"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_subsidios_fixos",
+  "fieldtype": "Table",
+  "options": "Subsidio Fixo Funcionario",
+  "label": "Subsídios Fixos",
+  "permlevel": 2,
+  "insert_after": "custom_sec_subsidios_fixos"
  }
 ]
