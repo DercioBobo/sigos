@@ -3200,10 +3200,10 @@ def get_employee_hr360(employee):
 		faltas["mes_anterior"] = calcular_faltas_vigilante(vigilante, inicio_mes_ant, fim_mes_ant)
 		detalhe = calcular_faltas_detalhado(vigilante, add_months(today, -3), today)
 		faltas["recentes"] = list(reversed(detalhe))[:15]
-	elif frappe.db.table_exists("Falta Administrativa Linha"):
-		# Administrativo: rows of Falta Administrativa sheets (1 falta per day, no turno).
-		_fa_from = """FROM `tabFalta Administrativa Linha` l
-			JOIN `tabFalta Administrativa` p ON p.name = l.parent AND l.parenttype = 'Falta Administrativa'
+	elif frappe.db.table_exists("Ausencia Administrativa Linha"):
+		# Administrativo: rows of Ausencia Administrativa sheets (1 falta per day, no turno).
+		_fa_from = """FROM `tabAusencia Administrativa Linha` l
+			JOIN `tabAusencia Administrativa` p ON p.name = l.parent AND l.parenttype = 'Ausencia Administrativa'
 			WHERE l.funcionario = %s AND p.docstatus = 1"""
 
 		def _soma(de, ate):
@@ -3213,7 +3213,7 @@ def get_employee_hr360(employee):
 		faltas["mes_atual"] = _soma(inicio_mes, fim_mes)
 		faltas["mes_anterior"] = _soma(inicio_mes_ant, fim_mes_ant)
 		faltas["recentes"] = [
-			{"data": r.data_inicio, "turno": None, "tipo_de_ausencia": "Falta Administrativa",
+			{"data": r.data_inicio, "turno": None, "tipo_de_ausencia": "Ausencia Administrativa",
 			 "n_de_faltas": r.n_de_faltas, "tipo_justificacao": "Justificada" if r.justificada else None,
 			 "ausencia": r.parent}
 			for r in frappe.db.sql(

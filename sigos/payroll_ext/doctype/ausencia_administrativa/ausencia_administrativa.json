@@ -41,8 +41,8 @@
    "fieldname": "naming_series",
    "fieldtype": "Select",
    "label": "Série",
-   "options": "FA-.YY.-.##",
-   "default": "FA-.YY.-.##",
+   "options": "AA-.YY.-.##",
+   "default": "AA-.YY.-.##",
    "reqd": 1,
    "set_only_once": 1
   },
@@ -83,7 +83,7 @@
    "fieldname": "faltas",
    "fieldtype": "Table",
    "label": "Faltas",
-   "options": "Falta Administrativa Linha",
+   "options": "Ausencia Administrativa Linha",
    "reqd": 1
   },
   {
@@ -91,7 +91,7 @@
    "fieldtype": "Link",
    "label": "Amended From",
    "no_copy": 1,
-   "options": "Falta Administrativa",
+   "options": "Ausencia Administrativa",
    "print_hide": 1,
    "read_only": 1
   }
@@ -101,7 +101,7 @@
  "modified": "2026-12-18 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payroll Ext",
- "name": "Falta Administrativa",
+ "name": "Ausencia Administrativa",
  "naming_rule": "By \"Naming Series\" field",
  "owner": "Administrator",
  "permissions": [

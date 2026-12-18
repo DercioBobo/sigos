@@ -1,6 +1,6 @@
 """
-Falta Administrativa — the administrativos' equivalent of Ausencias: one sheet per
-date, many employees on it (child table Falta Administrativa Linha). One kind of falta
+Ausencia Administrativa — the administrativos' equivalent of Ausencias: one sheet per
+date, many employees on it (child table Ausencia Administrativa Linha). One kind of falta
 only: each day = 1 falta (no turno weighting). A row may span several consecutive days
 (`dias`) starting at the sheet's date.
 
@@ -15,10 +15,10 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, cint, date_diff, flt, getdate
 
-LINHA = "Falta Administrativa Linha"
+LINHA = "Ausencia Administrativa Linha"
 
 
-class FaltaAdministrativa(Document):
+class AusenciaAdministrativa(Document):
 
 	def validate(self):
 		if not self.faltas:
@@ -51,7 +51,7 @@ class FaltaAdministrativa(Document):
 		for r in self.faltas:
 			conflito = frappe.db.sql(f"""
 				SELECT p.name FROM `tab{LINHA}` l
-				JOIN `tabFalta Administrativa` p ON p.name = l.parent
+				JOIN `tabAusencia Administrativa` p ON p.name = l.parent
 				WHERE l.funcionario = %(f)s AND p.docstatus < 2 AND p.name != %(me)s
 				  AND l.data_inicio <= %(fim)s AND l.data_fim >= %(ini)s
 				LIMIT 1
@@ -101,9 +101,9 @@ def _folha_submetida(slip):
 def _comentar(employee, nome, texto):
 	try:
 		frappe.get_doc("Employee", employee).add_comment(
-			"Info", f'{texto} <a href="/app/falta-administrativa/{nome}">{nome}</a>')
+			"Info", f'{texto} <a href="/app/ausencia-administrativa/{nome}">{nome}</a>')
 	except Exception:
-		frappe.log_error(frappe.get_traceback(), "SIGOS Falta Administrativa")
+		frappe.log_error(frappe.get_traceback(), "SIGOS Ausencia Administrativa")
 
 
 # ─── Deck endpoints ──────────────────────────────────────────────────────────────
@@ -113,7 +113,7 @@ def get_administrativos(data, excluir=None):
 	"""Roster for the deck search: every active administrativo, flagged when they
 	already have a falta covering `data` in another sheet (ja_registado) or are on an
 	approved leave that day (licenca) — both shown greyed, like Ausências."""
-	frappe.has_permission("Falta Administrativa", "read", throw=True)
+	frappe.has_permission("Ausencia Administrativa", "read", throw=True)
 	data = getdate(data)
 	rows = frappe.get_all(
 		"Employee",
@@ -128,7 +128,7 @@ def get_administrativos(data, excluir=None):
 	registados = {
 		r.funcionario: r.parent for r in frappe.db.sql(f"""
 			SELECT l.funcionario, l.parent FROM `tab{LINHA}` l
-			JOIN `tabFalta Administrativa` p ON p.name = l.parent
+			JOIN `tabAusencia Administrativa` p ON p.name = l.parent
 			WHERE p.docstatus < 2 AND p.name != %(me)s
 			  AND l.data_inicio <= %(d)s AND l.data_fim >= %(d)s
 		""", {"d": data, "me": excluir or ""}, as_dict=True)
@@ -151,7 +151,7 @@ def get_valores(funcionarios, data, excluir=None):
 	"""Per employee: faltas already in the payroll period containing `data` (other
 	sheets) and the estimated value of one falta, priced like the payslip does
 	(SIGOS Settings.metodo_calculo_faltas). Feeds the deck tiles."""
-	frappe.has_permission("Falta Administrativa", "read", throw=True)
+	frappe.has_permission("Ausencia Administrativa", "read", throw=True)
 	from sigos.administrativos import ssa_em_vigor
 	from sigos.payroll_ext.previsao_salario import periodo_actual
 
@@ -170,7 +170,7 @@ def get_valores(funcionarios, data, excluir=None):
 	for r in frappe.db.sql(f"""
 		SELECT l.funcionario, SUM(l.n_de_faltas) AS n,
 		       SUM(CASE WHEN l.justificada = 0 THEN l.n_de_faltas ELSE 0 END) AS nao_just
-		FROM `tab{LINHA}` l JOIN `tabFalta Administrativa` p ON p.name = l.parent
+		FROM `tab{LINHA}` l JOIN `tabAusencia Administrativa` p ON p.name = l.parent
 		WHERE p.docstatus = 1 AND p.name != %(me)s AND l.funcionario IN %(f)s
 		  AND l.data_inicio BETWEEN %(ini)s AND %(fim)s
 		GROUP BY l.funcionario

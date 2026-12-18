@@ -1,5 +1,5 @@
-"""Falta Administrativa went from one-employee-per-doc to a sheet (Data + child table
-Falta Administrativa Linha), like Ausencias. Move any doc created with the old layout
+"""Ausencia Administrativa went from one-employee-per-doc to a sheet (Data + child table
+Ausencia Administrativa Linha), like Ausencias. Move any doc created with the old layout
 (its columns are still in the table — Frappe never drops columns) into a single row,
 keeping docstatus, justificada, motivo and the processado_em_folha stamp."""
 
@@ -8,27 +8,27 @@ from frappe.utils import cint, date_diff, flt
 
 
 def execute():
-	if not frappe.db.table_exists("Falta Administrativa") \
-			or not frappe.db.has_column("Falta Administrativa", "funcionario"):
+	if not frappe.db.table_exists("Ausencia Administrativa") \
+			or not frappe.db.has_column("Ausencia Administrativa", "funcionario"):
 		return
 
 	antigos = frappe.db.sql("""
 		SELECT p.name, p.docstatus, p.funcionario, p.nome_do_funcionario, p.departamento,
 		       p.data_inicio, p.data_fim, p.n_de_faltas, p.justificada, p.motivo,
 		       p.processado_em_folha
-		FROM `tabFalta Administrativa` p
+		FROM `tabAusencia Administrativa` p
 		WHERE IFNULL(p.funcionario, '') != ''
-		  AND NOT EXISTS (SELECT 1 FROM `tabFalta Administrativa Linha` l WHERE l.parent = p.name)
+		  AND NOT EXISTS (SELECT 1 FROM `tabAusencia Administrativa Linha` l WHERE l.parent = p.name)
 	""", as_dict=True)
 
 	for a in antigos:
 		dias = cint(flt(a.n_de_faltas)) or (
 			date_diff(a.data_fim, a.data_inicio) + 1 if a.data_inicio and a.data_fim else 1)
 		dias = max(dias, 1)
-		linha = frappe.new_doc("Falta Administrativa Linha")
+		linha = frappe.new_doc("Ausencia Administrativa Linha")
 		linha.update({
 			"parent": a.name,
-			"parenttype": "Falta Administrativa",
+			"parenttype": "Ausencia Administrativa",
 			"parentfield": "faltas",
 			"idx": 1,
 			"docstatus": a.docstatus,
@@ -44,6 +44,6 @@ def execute():
 			"processado_em_folha": a.processado_em_folha,
 		})
 		linha.db_insert()
-		frappe.db.set_value("Falta Administrativa", a.name, {
+		frappe.db.set_value("Ausencia Administrativa", a.name, {
 			"data": a.data_inicio, "n_funcionarios": 1, "total_faltas": dias,
 		}, update_modified=False)

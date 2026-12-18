@@ -2,6 +2,7 @@
 [pre_model_sync]
 sigos.patches.rename_deducoes_proventos
 sigos.patches.criar_papel_jurista
+sigos.patches.renomear_falta_para_ausencia_administrativa
 
 [post_model_sync]
 sigos.patches.normalizar_estados
@@ -42,4 +43,4 @@ sigos.patches.backfill_turnos_extras_nome_vigilante
 sigos.patches.enquadramento_legal_infracoes
 sigos.patches.zerar_vagas_postos_inactivos
 sigos.patches.backfill_employee_salario_actual
-sigos.patches.falta_administrativa_para_folha
+sigos.patches.ausencia_administrativa_para_folha

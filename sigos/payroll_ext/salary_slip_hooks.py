@@ -170,7 +170,7 @@ def passos_folha():
 		(_add_subsidios_fixos, "Subsídio Fixo", False),     # administrativos: Employee.custom_subsidios_fixos
 		(_add_remuneracoes, "Outras Remunerações", False),  # Outras Remuneracoes → earnings
 		(_set_dias_de_trabalho, None, False),               # divisor — must run before the deduction
-		(_compute_faltas, None, False),                     # Ausencias / Falta Administrativa
+		(_compute_faltas, None, False),                     # Ausencias / Ausencia Administrativa
 		(_add_deducoes, "Outras Deduções", False),
 		(_add_emprestimos, "Empréstimo", False),            # Emprestimo → deductions
 		(_add_reclamacao, "Retroativo", False),
@@ -599,7 +599,7 @@ def _compute_faltas(doc):
 
 	custom_vigilante = doc.custom_vigilante
 	if not custom_vigilante:
-		# Administrativo: Falta Administrativa (1 per day), same roll-forward rule.
+		# Administrativo: Ausencia Administrativa (1 per day), same roll-forward rule.
 		doc.custom_faltas_no_mes = sum(flt(f.n_de_faltas) for f in _faltas_admin_pendentes(doc))
 		return
 
@@ -618,21 +618,21 @@ def _compute_faltas(doc):
 
 
 def _faltas_admin_pendentes(doc):
-	"""Falta Administrativa Linha rows (of submitted sheets) for this administrativo not
+	"""Ausencia Administrativa Linha rows (of submitted sheets) for this administrativo not
 	yet processed in a submitted slip, starting up to the slip's end_date (no lower
 	bound — a falta filed after its period's slip was submitted rolls into this one, as
 	with Ausencias). A row stamped by a slip later cancelled counts as pending again.
 	Each returned `name` is the CHILD row name (that's what gets stamped)."""
-	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Falta Administrativa Linha"):
+	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Ausencia Administrativa Linha"):
 		return []
 	try:
 		cond_wf = ""
-		if _aprovado_filter("Falta Administrativa"):
+		if _aprovado_filter("Ausencia Administrativa"):
 			cond_wf = "AND p.workflow_state = 'Aprovado'"
 		faltas = frappe.db.sql(f"""
 			SELECT l.name, l.data_inicio, l.n_de_faltas, l.justificada, l.processado_em_folha
-			FROM `tabFalta Administrativa Linha` l
-			JOIN `tabFalta Administrativa` p ON p.name = l.parent AND l.parenttype = 'Falta Administrativa'
+			FROM `tabAusencia Administrativa Linha` l
+			JOIN `tabAusencia Administrativa` p ON p.name = l.parent AND l.parenttype = 'Ausencia Administrativa'
 			WHERE l.funcionario = %(emp)s AND p.docstatus = 1 AND l.data_inicio <= %(fim)s {cond_wf}
 		""", {"emp": doc.employee, "fim": doc.end_date}, as_dict=True)
 		return [
@@ -668,7 +668,7 @@ def _marcar_faltas_processadas(doc):
 	"""
 	if not doc.custom_vigilante and doc.end_date:
 		for f in _faltas_admin_pendentes(doc):
-			frappe.db.set_value("Falta Administrativa Linha", f.name, "processado_em_folha", doc.name,
+			frappe.db.set_value("Ausencia Administrativa Linha", f.name, "processado_em_folha", doc.name,
 				update_modified=False)
 		return
 	if not doc.custom_vigilante or not doc.end_date:
@@ -726,11 +726,11 @@ def _desmarcar_faltas_processadas(doc):
 				"Tabela Ausencia", row_name, "processado_em_folha", None,
 				update_modified=False,
 			)
-		if frappe.db.table_exists("Falta Administrativa Linha"):
+		if frappe.db.table_exists("Ausencia Administrativa Linha"):
 			for nome in frappe.get_all(
-				"Falta Administrativa Linha", filters={"processado_em_folha": doc.name}, pluck="name",
+				"Ausencia Administrativa Linha", filters={"processado_em_folha": doc.name}, pluck="name",
 			):
-				frappe.db.set_value("Falta Administrativa Linha", nome, "processado_em_folha", None,
+				frappe.db.set_value("Ausencia Administrativa Linha", nome, "processado_em_folha", None,
 					update_modified=False)
 	except Exception as e:
 		frappe.log_error(
@@ -745,7 +745,7 @@ def _compute_justificadas(doc):
 	# keying on it would silently miss justifications whenever the Vigilante→Employee
 	# link is empty/stale, over-deducting the guard.
 	if not doc.custom_vigilante:
-		# Administrativo: the justificada flag on each Falta Administrativa.
+		# Administrativo: the justificada flag on each Ausencia Administrativa.
 		doc.custom_faltas_justificadas = sum(
 			flt(f.n_de_faltas) for f in _faltas_admin_pendentes(doc) if f.justificada
 		)

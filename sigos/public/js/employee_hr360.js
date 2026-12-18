@@ -223,7 +223,7 @@ function _rh360_build(frm, w, data) {
 		<div id="sigos-emp360" data-doc="${frm.doc.name}">
 			<div class="emp360-head">
 				<div class="emp360-title">${__("Painel RH 360")}</div>
-				${!data.vigilante ? `<span class="emp360-note">${__("Administrativo — faltas registadas em Falta Administrativa.")}</span>` : ""}
+				${!data.vigilante ? `<span class="emp360-note">${__("Administrativo — faltas registadas em Ausências Administrativas.")}</span>` : ""}
 			</div>
 			<div class="emp360-tiles">
 				${_rh360_tile("t-aus", data.faltas.mes_atual, __("Faltas Este Mês"))}
@@ -389,10 +389,10 @@ function _rh360_tab_acoes(frm, w, data, $b) {
 		if (act === "remuneracao") return _rh360_novo_remuneracao(frm);
 		if (act === "reclamacao") return _rh360_novo_reclamacao(frm);
 		if (act === "falta") {
-			// The Falta Administrativa form pre-adds this person to a new sheet (onload).
+			// The Ausencia Administrativa form pre-adds this person to a new sheet (onload).
 			frappe._fad_preadd = { name: frm.doc.name, employee_name: frm.doc.employee_name,
 				department: frm.doc.department, designation: frm.doc.designation };
-			return frappe.new_doc("Falta Administrativa");
+			return frappe.new_doc("Ausencia Administrativa");
 		}
 	});
 }

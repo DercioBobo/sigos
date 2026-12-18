@@ -1,16 +1,16 @@
 // FALTA ADMINISTRATIVA — the administrativos' "Folha de Faltas", built like the
 // Ausências board: pick the Data, tap the search to see every active administrativo
 // (grouped by departamento), click to ADD them as an absent card, then set Dias /
-// Justificada / Motivo inline. Each card = one Falta Administrativa Linha row, written
+// Justificada / Motivo inline. Each card = one Ausencia Administrativa Linha row, written
 // live; the native fields/grid stay the source of truth (hidden). Same dark deck
 // tokens as Ausências; CSS self-injected, scoped to #sigos-fad-deck, ASCII only.
 
 const FAD_NATIVOS = ["sec_dados", "naming_series", "data", "col_break_1", "n_funcionarios",
 	"total_faltas", "sec_tabela", "faltas"];
-const FAD_LINHA = "Falta Administrativa Linha";
+const FAD_LINHA = "Ausencia Administrativa Linha";
 const _fad = { rosterKey: null, roster: null, rosterReq: null, valKey: null, val: null };
 
-frappe.ui.form.on("Falta Administrativa", {
+frappe.ui.form.on("Ausencia Administrativa", {
 	onload(frm) {
 		// Opened from the Employee RH 360 "Registar Falta" action: pre-add that person.
 		if (frm.is_new() && frappe._fad_preadd) {
@@ -98,7 +98,7 @@ function _fad_build_shell(frm, w, sig) {
 	w.html(`
 		<div id="sigos-fad-deck" data-sig="${sig}">
 			<div class="fad-top">
-				<div class="fad-title">${__("Faltas Administrativas")}</div>
+				<div class="fad-title">${__("Ausências Administrativas")}</div>
 				<span data-fad-chip></span>
 			</div>
 			<div class="fad-controls">
@@ -181,7 +181,7 @@ function _fad_load_roster(frm) {
 	_fad.rosterKey = key;
 	_fad.roster = null;
 	_fad.rosterReq = frappe.xcall(
-		"sigos.payroll_ext.doctype.falta_administrativa.falta_administrativa.get_administrativos",
+		"sigos.payroll_ext.doctype.ausencia_administrativa.ausencia_administrativa.get_administrativos",
 		{ data: frm.doc.data, excluir: frm.is_new() ? null : frm.doc.name },
 	).then((r) => {
 		if (_fad.rosterKey !== key) return false;
@@ -372,7 +372,7 @@ function _fad_load_valores(frm, w) {
 	const key = `${frm.doc.data}|${frm.doc.name || ""}|${funcs.join(",")}`;
 	if (_fad.valKey === key) return;
 	_fad.valKey = key;
-	frappe.xcall("sigos.payroll_ext.doctype.falta_administrativa.falta_administrativa.get_valores", {
+	frappe.xcall("sigos.payroll_ext.doctype.ausencia_administrativa.ausencia_administrativa.get_valores", {
 		funcionarios: funcs, data: frm.doc.data, excluir: frm.is_new() ? null : frm.doc.name,
 	}).then((r) => {
 		if (_fad.valKey !== key) return;

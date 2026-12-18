@@ -101,7 +101,7 @@ sigos.SalariosAdministrativos = class SalariosAdministrativos {
 		});
 		this.$body.find("[data-act-salario]").on("click", () => this._dialog_salario());
 		this.$body.find("[data-act-inss]").on("click", () => this._dialog_inss());
-		this.$body.find("[data-nova-falta]").on("click", () => frappe.new_doc("Falta Administrativa"));
+		this.$body.find("[data-nova-falta]").on("click", () => frappe.new_doc("Ausencia Administrativa"));
 	}
 
 	_load() {
