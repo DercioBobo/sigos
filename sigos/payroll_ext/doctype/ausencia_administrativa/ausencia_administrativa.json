@@ -83,8 +83,7 @@
    "fieldname": "faltas",
    "fieldtype": "Table",
    "label": "Faltas",
-   "options": "Ausencia Administrativa Linha",
-   "reqd": 1
+   "options": "Ausencia Administrativa Linha"
   },
   {
    "fieldname": "amended_from",
@@ -98,7 +97,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-18 15:00:00.000000",
+ "modified": "2026-12-18 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payroll Ext",
  "name": "Ausencia Administrativa",

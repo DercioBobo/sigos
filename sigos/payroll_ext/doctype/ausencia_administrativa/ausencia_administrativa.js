@@ -1,9 +1,12 @@
-// FALTA ADMINISTRATIVA — the administrativos' "Folha de Faltas", built like the
+// AUSENCIA ADMINISTRATIVA — the administrativos' sheet of absences, same flow as the
 // Ausências board: pick the Data, tap the search to see every active administrativo
-// (grouped by departamento), click to ADD them as an absent card, then set Dias /
-// Justificada / Motivo inline. Each card = one Ausencia Administrativa Linha row, written
-// live; the native fields/grid stay the source of truth (hidden). Same dark deck
-// tokens as Ausências; CSS self-injected, scoped to #sigos-fad-deck, ASCII only.
+// (grouped by departamento), click to ADD them. Each person is a compact tile with a
+// Dias stepper and ONE status pill (Desconta / Justificada); the justificação itself
+// (estado + motivo) lives in a modal opened from that pill. Each tile = one
+// Ausencia Administrativa Linha row, written live; the native fields/grid stay the
+// source of truth (hidden).
+// Light surface on Frappe's own theme vars (works in dark mode); navy/gold kept as
+// accents only. CSS self-injected, scoped to #sigos-fad-deck / .fad-dlg, ASCII only.
 
 const FAD_NATIVOS = ["sec_dados", "naming_series", "data", "col_break_1", "n_funcionarios",
 	"total_faltas", "sec_tabela", "faltas"];
@@ -12,15 +15,17 @@ const _fad = { rosterKey: null, roster: null, rosterReq: null, valKey: null, val
 
 frappe.ui.form.on("Ausencia Administrativa", {
 	onload(frm) {
+		_fad_limpar_vazias(frm);
 		// Opened from the Employee RH 360 "Registar Falta" action: pre-add that person.
 		if (frm.is_new() && frappe._fad_preadd) {
 			const emp = frappe._fad_preadd;
 			frappe._fad_preadd = null;
-			if (!(frm.doc.faltas || []).some((r) => r.funcionario === emp.name)) _fad_add(frm, emp);
+			_fad_add(frm, emp);
 		}
 	},
 	refresh(frm) {
 		FAD_NATIVOS.forEach((f) => frm.set_df_property(f, "hidden", 1));
+		_fad_limpar_vazias(frm);
 		_fad_render(frm);
 	},
 	data(frm) {
@@ -35,8 +40,18 @@ frappe.ui.form.on("Ausencia Administrativa", {
 frappe.ui.form.on(FAD_LINHA, {
 	dias(frm) { _fad_recalc(frm); _fad_render(frm); },
 	justificada(frm) { _fad_render(frm); },
+	motivo(frm) { _fad_render(frm); },
 	faltas_remove(frm) { _fad_recalc(frm); _fad_render(frm); _fad_refresh_results(frm); },
 });
+
+// Frappe can seed an empty child row on new docs — the deck only shows real people.
+function _fad_limpar_vazias(frm) {
+	if (frm.doc.docstatus !== 0) return;
+	const vazias = (frm.doc.faltas || []).filter((r) => !r.funcionario);
+	if (!vazias.length) return;
+	vazias.forEach((r) => frappe.model.clear_doc(r.doctype, r.name));
+	frm.refresh_field("faltas");
+}
 
 // Client mirror of the server's validate (dates/n_de_faltas/totals) — display only.
 function _fad_recalc(frm) {
@@ -75,6 +90,19 @@ function _fad_remove(frm, row) {
 	_fad_refresh_results(frm);
 }
 
+function _fad_row(frm, nome) {
+	return (frm.doc.faltas || []).find((x) => x.name === nome);
+}
+
+function _fad_pode_justif(frm, r) {
+	return frm.doc.docstatus === 0 || (frm.doc.docstatus === 1 && !r.processado_em_folha);
+}
+
+function _fad_valor(r) {
+	const v = _fad.val && _fad.val.por_funcionario && _fad.val.por_funcionario[r.funcionario];
+	return v || null;
+}
+
 // ─── Deck ───────────────────────────────────────────────────────────────────────
 function _fad_render(frm) {
 	const f = frm.fields_dict.deck_falta;
@@ -87,7 +115,7 @@ function _fad_render(frm) {
 	if (c && (c.get_value() || "") !== (frm.doc.data || "")) c.set_value(frm.doc.data || "");
 	_fad_chip(frm, w);
 	_fad_cards(frm, w);
-	_fad_tiles(frm, w);
+	_fad_resumo(frm, w);
 	_fad_footer(frm, w);
 	_fad_load_roster(frm).then((ok) => { if (ok) _fad_cards(frm, w); });
 	_fad_load_valores(frm, w);
@@ -97,23 +125,26 @@ function _fad_build_shell(frm, w, sig) {
 	const ed = frm.doc.docstatus === 0;
 	w.html(`
 		<div id="sigos-fad-deck" data-sig="${sig}">
-			<div class="fad-top">
-				<div class="fad-title">${__("Ausências Administrativas")}</div>
-				<span data-fad-chip></span>
-			</div>
-			<div class="fad-controls">
-				<div class="fad-field"><label>${__("Data")}</label><div data-ctrl="data"></div></div>
-				<div class="fad-field fad-field-wide fad-lead">${__("Cada dia = 1 falta. As não justificadas são descontadas no salário do período.")}</div>
+			<div class="fad-head">
+				<div class="fad-head-txt">
+					<div class="fad-title">${__("Ausências Administrativas")}</div>
+					<div class="fad-sub">${__("Cada dia conta 1 falta · as não justificadas descontam no salário do período")}</div>
+				</div>
+				<div class="fad-head-side">
+					<div class="fad-date"><span>${__("Data")}</span><div data-ctrl="data"></div></div>
+					<span data-fad-chip></span>
+				</div>
 			</div>
 			${ed ? `
 			<div class="fad-search">
+				<span class="fad-search-ico">&#9906;</span>
 				<input type="text" class="fad-search-input" data-search
-					placeholder="${__("Tocar para ver os administrativos, ou pesquisar…")}" />
+					placeholder="${__("Adicionar funcionário — tocar para ver todos, ou escrever o nome…")}" />
 				<div class="fad-results" data-results></div>
 			</div>` : ""}
-			<div class="fad-cards" data-fad-cards></div>
+			<div class="fad-grid" data-fad-cards></div>
 			<div class="fad-empty" data-fad-empty></div>
-			<div data-fad-tiles></div>
+			<div data-fad-resumo></div>
 			<div data-fad-footer></div>
 		</div>`);
 
@@ -161,14 +192,12 @@ function _fad_build_shell(frm, w, sig) {
 
 function _fad_chip(frm, w) {
 	const d = frm.doc;
-	const rows = d.faltas || [];
+	const rows = (d.faltas || []).filter((r) => r.funcionario);
 	const proc = rows.filter((r) => r.processado_em_folha).length;
 	let chip;
 	if (d.docstatus === 2) chip = ["off", __("Cancelada")];
-	else if (d.docstatus === 1 && proc && proc === rows.length) chip = ["lock", __("Processada na folha")];
-	else if (d.docstatus === 1) chip = ["ok", proc ? __("Submetida · {0} processada(s)", [proc]) : __("Submetida")];
-	else if (!d.data) chip = ["wait", __("Defina a data")];
-	else if (!rows.length) chip = ["wait", __("Sem funcionários")];
+	else if (d.docstatus === 1 && proc && proc === rows.length) chip = ["lock", __("Processada")];
+	else if (d.docstatus === 1) chip = ["ok", __("Submetida")];
 	else chip = ["wait", __("Rascunho")];
 	w.find("[data-fad-chip]").html(`<span class="fad-chip fad-chip-${chip[0]}">${chip[1]}</span>`);
 }
@@ -226,23 +255,19 @@ function _fad_results(frm, w, q) {
 			const g = r.department || __("Sem departamento");
 			(grupos[g] = grupos[g] || []).push(r);
 		});
-		const livres = lista.filter((r) => !naFolha.has(r.name) && !r.ja_registado && !r.licenca).length;
-		let html = `<div class="fad-res-head">${__("{0} administrativo(s) · {1} disponível(eis) — clique para marcar a falta",
-			[lista.length, livres])}</div>`;
+		let html = "";
 		Object.keys(grupos).forEach((g) => {
-			html += `<div class="fad-grp"><div class="fad-grp-head"><span>${esc(g)}</span><span class="fad-grp-n">${grupos[g].length}</span></div>`;
+			html += `<div class="fad-grp"><div class="fad-grp-head"><span>${esc(g)}</span><span>${grupos[g].length}</span></div>`;
 			grupos[g].forEach((r) => {
 				let tag = "";
-				if (naFolha.has(r.name)) tag = `<span class="fad-res-tag tag-neste">${__("Nesta folha")}</span>`;
-				else if (r.ja_registado) tag = `<span class="fad-res-tag tag-outro">${__("Já em {0}", [esc(r.ja_registado)])}</span>`;
-				else if (r.licenca) tag = `<span class="fad-res-tag tag-licenca">${esc(r.licenca)}</span>`;
-				const off = !!tag;
-				html += `<div class="fad-res ${off ? "is-off" : ""}" data-emp="${esc(r.name)}">
-					${off ? "" : `<span class="fad-res-plus">+</span>`}
-					${_fad_avatar(r.employee_name)}
+				if (naFolha.has(r.name)) tag = `<span class="fad-tag">${__("Adicionado")}</span>`;
+				else if (r.ja_registado) tag = `<span class="fad-tag fad-tag-warn">${__("Já em {0}", [esc(r.ja_registado)])}</span>`;
+				else if (r.licenca) tag = `<span class="fad-tag fad-tag-info">${esc(r.licenca)}</span>`;
+				html += `<div class="fad-res ${tag ? "is-off" : ""}" data-emp="${esc(r.name)}">
+					${_fad_avatar(r.employee_name, "sm")}
 					<div class="fad-res-info"><b>${esc(r.employee_name || r.name)}</b>
-						<span class="fad-res-meta">${[r.name, r.designation].filter(Boolean).map(esc).join(" · ")}</span></div>
-					${tag}
+						<span>${[r.name, r.designation].filter(Boolean).map(esc).join(" · ")}</span></div>
+					${tag || `<span class="fad-res-add">+</span>`}
 				</div>`;
 			});
 			html += `</div>`;
@@ -257,15 +282,15 @@ function _fad_results(frm, w, q) {
 	});
 }
 
-// ─── Absent cards (one per row) ───────────────────────────────────────────────────
+// ─── Tiles (one per row) ──────────────────────────────────────────────────────────
 function _fad_cards(frm, w) {
 	const $c = w.find("[data-fad-cards]");
 	if (!$c.length) return;
-	const rows = frm.doc.faltas || [];
+	const rows = (frm.doc.faltas || []).filter((r) => r.funcionario);
 	const ed = frm.doc.docstatus === 0;
-	w.find("[data-fad-empty]").toggle(!rows.length).text(ed
-		? __("Toque na pesquisa para ver os administrativos e marcar quem faltou.")
-		: __("Sem funcionários nesta folha."));
+	w.find("[data-fad-empty]").toggle(!rows.length).html(ed
+		? `<b>${__("Ninguém marcado ainda.")}</b><span>${__("Use a pesquisa acima para adicionar quem faltou.")}</span>`
+		: `<span>${__("Sem funcionários nesta folha.")}</span>`);
 	const vivos = new Set(rows.map((r) => r.name));
 	$c.children("[data-row]").each(function () {
 		if (!vivos.has(this.getAttribute("data-row"))) $(this).remove();
@@ -277,51 +302,42 @@ function _fad_cards(frm, w) {
 	});
 }
 
-function _fad_pode_justif(frm, r) {
-	return frm.doc.docstatus === 0 || (frm.doc.docstatus === 1 && !r.processado_em_folha);
-}
-
 function _fad_card_new(frm, r) {
+	const nome = r.name;
 	const $k = $(`
-		<div class="fad-card" data-row="${frappe.utils.escape_html(r.name)}">
-			<div class="fad-card-top">
+		<div class="fad-card" data-row="${frappe.utils.escape_html(nome)}">
+			<button type="button" class="fad-x" data-remove title="${__("Remover")}">&times;</button>
+			<div class="fad-card-head">
 				<span data-ava></span>
 				<div class="fad-who">
 					<div class="fad-name" data-nome></div>
-					<span class="fad-meta" data-meta></span>
-					<div class="fad-badges" data-badges></div>
+					<div class="fad-meta" data-meta></div>
 				</div>
-				<div class="fad-inline">
-					<label class="fad-f"><span>${__("Dias")}</span>
-						<input type="number" min="1" max="31" step="1" class="fad-num" data-dias /></label>
-					<button type="button" class="fad-toggle" data-justif></button>
-				</div>
-				<button type="button" class="fad-remove" data-remove title="${__("Remover")}">&times;</button>
 			</div>
-			<input type="text" class="fad-motivo" data-motivo placeholder="${__("Motivo / observações (opcional)")}" />
+			<div class="fad-card-foot">
+				<div class="fad-step" data-step>
+					<button type="button" data-menos aria-label="-">&minus;</button>
+					<span><b data-dias></b> <i data-dias-lbl></i></span>
+					<button type="button" data-mais aria-label="+">+</button>
+				</div>
+				<button type="button" class="fad-pill" data-status></button>
+			</div>
+			<div class="fad-datas" data-datas></div>
 		</div>`);
-	// Always act on the LIVE row: a save/update reloads frm.doc with fresh objects.
-	const nome = r.name;
-	const cur = () => (frm.doc.faltas || []).find((x) => x.name === nome);
-	$k.find("[data-dias]").on("change", function () {
-		const row = cur();
+	const passo = (delta) => {
+		const row = _fad_row(frm, nome);
 		if (!row || frm.doc.docstatus !== 0) return;
-		const v = Math.min(Math.max(cint(this.value) || 1, 1), 31);
-		this.value = v;
+		const v = Math.min(Math.max((cint(row.dias) || 1) + delta, 1), 31);
 		if (v !== cint(row.dias)) frappe.model.set_value(row.doctype, row.name, "dias", v);
-	});
-	$k.find("[data-justif]").on("click", () => {
-		const row = cur();
-		if (!row || !_fad_pode_justif(frm, row)) return;
-		frappe.model.set_value(row.doctype, row.name, "justificada", row.justificada ? 0 : 1);
-	});
-	$k.find("[data-motivo]").on("change", function () {
-		const row = cur();
-		if (!row || !_fad_pode_justif(frm, row)) return;
-		if ((this.value || "") !== (row.motivo || "")) frappe.model.set_value(row.doctype, row.name, "motivo", this.value || "");
+	};
+	$k.find("[data-menos]").on("click", () => passo(-1));
+	$k.find("[data-mais]").on("click", () => passo(1));
+	$k.find("[data-status]").on("click", () => {
+		const row = _fad_row(frm, nome);
+		if (row) _fad_modal(frm, row);
 	});
 	$k.find("[data-remove]").on("click", () => {
-		const row = cur();
+		const row = _fad_row(frm, nome);
 		if (row && frm.doc.docstatus === 0) _fad_remove(frm, row);
 	});
 	return $k;
@@ -330,39 +346,109 @@ function _fad_card_new(frm, r) {
 function _fad_card_update(frm, $k, r) {
 	const esc = frappe.utils.escape_html;
 	const ed = frm.doc.docstatus === 0;
-	const just = _fad_pode_justif(frm, r);
 	const emp = (_fad.roster || []).find((x) => x.name === r.funcionario) || {};
 	const nome = r.nome_do_funcionario || emp.employee_name || r.funcionario;
 	const dias = Math.max(cint(r.dias) || 1, 1);
+	const v = _fad_valor(r);
 
 	const $ava = $k.find("[data-ava]");
 	if ($ava.attr("data-n") !== nome) $ava.attr("data-n", nome).html(_fad_avatar(nome));
-	$k.find("[data-nome]").text(nome);
-	$k.find("[data-meta]").html([r.funcionario, r.departamento || emp.department, emp.designation]
+	$k.find("[data-nome]").text(nome).attr("title", nome);
+	$k.find("[data-meta]").html([r.funcionario, r.departamento || emp.department]
 		.filter(Boolean).map(esc).join(" · "));
+
+	$k.find("[data-dias]").text(dias);
+	$k.find("[data-dias-lbl]").text(dias === 1 ? __("dia") : __("dias"));
+	$k.find("[data-step]").toggleClass("is-ro", !ed);
+	$k.find("[data-menos]").prop("disabled", !ed || dias <= 1);
+	$k.find("[data-mais]").prop("disabled", !ed || dias >= 31);
 
 	const de = r.data_inicio || frm.doc.data;
 	const ate = r.data_fim || (de ? frappe.datetime.add_days(de, dias - 1) : null);
-	const datas = de ? frappe.datetime.str_to_user(de) + (dias > 1 && ate ? ` – ${frappe.datetime.str_to_user(ate)}` : "") : "";
-	const v = _fad.val && _fad.val.por_funcionario && _fad.val.por_funcionario[r.funcionario];
-	const conta = frm.doc.docstatus === 2 ? 0 : dias;
-	let b = `<span class="fad-bdg bdg-peso">${__("Faltas")}: <b>${dias}</b></span>`;
-	if (datas) b += `<span class="fad-bdg bdg-mes">${datas}</span>`;
-	if (v) b += `<span class="fad-bdg bdg-mes">${__("No período")}: <b>${flt(v.faltas_periodo) + conta}</b></span>`;
-	if (r.justificada) b += `<span class="fad-bdg bdg-ok">${__("Justificada — não desconta")}</span>`;
-	else if (v && flt(v.valor_por_falta)) b += `<span class="fad-bdg bdg-peso">&asymp; ${format_currency(dias * flt(v.valor_por_falta))} ${__("de desconto")}</span>`;
-	else b += `<span class="fad-bdg bdg-peso">${__("Desconta no salário")}</span>`;
-	if (r.processado_em_folha) b += `<span class="fad-bdg bdg-lock">${__("Processada")}: ${esc(r.processado_em_folha)}</span>`;
-	$k.find("[data-badges]").html(b);
+	let datas = de && dias > 1 && ate
+		? `${frappe.datetime.str_to_user(de)} → ${frappe.datetime.str_to_user(ate)}` : "";
+	if (v && flt(v.faltas_periodo)) {
+		datas += `${datas ? " · " : ""}${__("+{0} já no período", [flt(v.faltas_periodo)])}`;
+	}
+	$k.find("[data-datas]").text(datas).toggle(!!datas);
 
+	const nota = r.motivo ? `<span class="fad-pill-nota" title="${esc(r.motivo)}">&#9998;</span>` : "";
+	let pill;
+	if (r.processado_em_folha) {
+		pill = `<span class="fad-dot"></span>${__("Processada")}${nota}`;
+	} else if (r.justificada) {
+		pill = `<span class="fad-dot"></span>${__("Justificada")}${nota}`;
+	} else {
+		const valor = v && flt(v.valor_por_falta) ? ` · &asymp; ${format_currency(dias * flt(v.valor_por_falta))}` : "";
+		pill = `<span class="fad-dot"></span>${__("Desconta")}${valor}${nota}`;
+	}
+	$k.find("[data-status]")
+		.toggleClass("is-just", !!r.justificada && !r.processado_em_folha)
+		.toggleClass("is-proc", !!r.processado_em_folha)
+		.attr("title", _fad_pode_justif(frm, r) ? __("Justificação") : __("Ver justificação"))
+		.html(pill);
 	$k.toggleClass("is-just", !!r.justificada);
-	const $d = $k.find("[data-dias]").prop("disabled", !ed);
-	if (!$d.is(":focus")) $d.val(dias);
-	$k.find("[data-justif]").prop("disabled", !just).toggleClass("is-on", !!r.justificada)
-		.html(r.justificada ? `&#10003; ${__("Justificada")}` : __("Justificar"));
-	const $m = $k.find("[data-motivo]").prop("disabled", !just).toggle(just || !!r.motivo);
-	if (!$m.is(":focus")) $m.val(r.motivo || "");
 	$k.find("[data-remove]").toggle(ed);
+}
+
+// ─── Justificação modal ───────────────────────────────────────────────────────────
+function _fad_modal(frm, r) {
+	const esc = frappe.utils.escape_html;
+	const pode = _fad_pode_justif(frm, r);
+	const nome = r.nome_do_funcionario || r.funcionario;
+	const dias = Math.max(cint(r.dias) || 1, 1);
+	const v = _fad_valor(r);
+	const desconto = v && flt(v.valor_por_falta) ? format_currency(dias * flt(v.valor_por_falta)) : null;
+	let just = !!r.justificada;
+
+	const d = new frappe.ui.Dialog({
+		title: __("Justificação"),
+		fields: [
+			{ fieldtype: "HTML", fieldname: "topo" },
+			{
+				fieldtype: "Small Text", fieldname: "motivo", label: __("Motivo / Observações"),
+				default: r.motivo || "", read_only: pode ? 0 : 1,
+				description: pode ? __("Opcional. Fica registado na ficha do funcionário.") : "",
+			},
+		],
+		primary_action_label: pode ? __("Aplicar") : __("Fechar"),
+		primary_action(vals) {
+			if (pode) {
+				const row = _fad_row(frm, r.name);
+				if (row) {
+					if (cint(row.justificada) !== (just ? 1 : 0)) frappe.model.set_value(row.doctype, row.name, "justificada", just ? 1 : 0);
+					if ((vals.motivo || "") !== (row.motivo || "")) frappe.model.set_value(row.doctype, row.name, "motivo", vals.motivo || "");
+				}
+			}
+			d.hide();
+		},
+	});
+	d.$wrapper.addClass("fad-dlg");
+
+	const datas = frm.doc.data
+		? frappe.datetime.str_to_user(frm.doc.data) + (dias > 1 ? ` → ${frappe.datetime.str_to_user(frappe.datetime.add_days(frm.doc.data, dias - 1))}` : "")
+		: "";
+	const $topo = d.fields_dict.topo.$wrapper;
+	$topo.html(`
+		<div class="fad-dlg-who">
+			${_fad_avatar(nome)}
+			<div><b>${esc(nome)}</b><span>${esc(r.funcionario)} · ${dias} ${dias === 1 ? __("dia") : __("dias")}${datas ? " · " + datas : ""}</span></div>
+		</div>
+		<div class="fad-seg ${pode ? "" : "is-ro"}">
+			<button type="button" data-v="0">
+				<b>${__("Não justificada")}</b><span>${desconto ? __("Desconta ≈ {0}", [desconto]) : __("Desconta no salário")}</span>
+			</button>
+			<button type="button" data-v="1">
+				<b>${__("Justificada")}</b><span>${__("Conta, mas não desconta")}</span>
+			</button>
+		</div>
+		${r.processado_em_folha ? `<div class="fad-dlg-note">${__("Já processada na folha {0} — cancele a folha para alterar.", [esc(r.processado_em_folha)])}</div>` : ""}`);
+	const pintar = () => $topo.find(".fad-seg button").each(function () {
+		$(this).toggleClass("is-on", (this.getAttribute("data-v") === "1") === just);
+	});
+	pintar();
+	if (pode) $topo.find(".fad-seg button").on("click", function () { just = this.getAttribute("data-v") === "1"; pintar(); });
+	d.show();
 }
 
 // ─── Valores (faltas already in the period + price of one falta) ──────────────────
@@ -378,49 +464,50 @@ function _fad_load_valores(frm, w) {
 		if (_fad.valKey !== key) return;
 		_fad.val = r || null;
 		_fad_cards(frm, w);
-		_fad_tiles(frm, w);
+		_fad_resumo(frm, w);
 	});
 }
 
-function _fad_tiles(frm, w) {
-	const $t = w.find("[data-fad-tiles]");
-	const rows = frm.doc.faltas || [];
+// ─── Summary strip ────────────────────────────────────────────────────────────────
+function _fad_resumo(frm, w) {
+	const $t = w.find("[data-fad-resumo]");
+	const rows = (frm.doc.faltas || []).filter((r) => r.funcionario);
 	if (!rows.length) { $t.empty(); return; }
-	const pf = (_fad.val && _fad.val.por_funcionario) || {};
 	let total = 0, justif = 0, desconto = 0;
 	rows.forEach((r) => {
 		const d = Math.max(cint(r.dias) || 1, 1);
 		total += d;
 		if (r.justificada) justif += d;
-		else desconto += d * flt((pf[r.funcionario] || {}).valor_por_falta);
+		else desconto += d * flt((_fad_valor(r) || {}).valor_por_falta);
 	});
-	const tile = (cls, n, lbl) => `<div class="fad-tile ${cls}"><div class="n">${n}</div><div class="lbl">${lbl}</div></div>`;
+	const item = (n, lbl, cls) => `<div class="fad-stat ${cls || ""}"><b>${n}</b><span>${lbl}</span></div>`;
 	const p = _fad.val && _fad.val.periodo;
-	$t.html(`<div class="fad-tiles">
-		${tile("t-sub", rows.length, __("Funcionários"))}
-		${tile("t-aus", total, __("Faltas"))}
-		${tile("t-mdb", justif, __("Justificadas"))}
-		${tile("t-he", _fad.val ? format_currency(desconto) : "…", __("Desconto estimado"))}
-	</div>${p ? `<div class="fad-periodo">${__("Período de folha")}: ${frappe.datetime.str_to_user(p.inicio)} – ${frappe.datetime.str_to_user(p.fim)}</div>` : ""}`);
+	$t.html(`<div class="fad-resumo">
+		${item(rows.length, rows.length === 1 ? __("funcionário") : __("funcionários"))}
+		${item(total, total === 1 ? __("falta") : __("faltas"))}
+		${item(justif, __("justificadas"), "is-ok")}
+		${item(_fad.val ? format_currency(desconto) : "…", __("desconto estimado"), "is-warn")}
+		${p ? `<div class="fad-periodo">${__("Folha de {0} a {1}", [frappe.datetime.str_to_user(p.inicio), frappe.datetime.str_to_user(p.fim)])}</div>` : ""}
+	</div>`);
 }
 
-// ─── Footer: finish-in-deck CTA (same amber CTA as Ausências) ─────────────────────
+// ─── Footer: finish-in-deck CTA ───────────────────────────────────────────────────
 function _fad_footer(frm, w) {
 	const $f = w.find("[data-fad-footer]");
 	if (!$f.length) return;
 	const d = frm.doc;
-	const rows = d.faltas || [];
+	const rows = (d.faltas || []).filter((r) => r.funcionario);
 	const proc = [...new Set(rows.map((r) => r.processado_em_folha).filter(Boolean))];
 	const podeSubmeter = !!(frm.perm && frm.perm[0] && frm.perm[0].submit);
 	let html = "";
 	if (proc.length) {
-		html += `<div class="fad-note">${__("Faltas já processadas na(s) folha(s) {0} — para as alterar, cancele primeiro a folha de salário.",
+		html += `<div class="fad-note">${__("Processadas na(s) folha(s) {0} — para alterar, cancele primeiro a folha de salário.",
 			[proc.map((s) => `<a href="/app/salary-slip/${encodeURIComponent(s)}">${frappe.utils.escape_html(s)}</a>`).join(", ")])}</div>`;
 	}
 	let cta = null;
 	if (d.docstatus === 0 && rows.length) {
 		if (frm.is_new() || frm.is_dirty()) cta = __("Guardar");
-		else if (podeSubmeter) cta = __("Submeter Faltas");
+		else if (podeSubmeter) cta = __("Submeter");
 		else html += `<div class="fad-note">${__("Guardada — aguarda submissão pelo RH.")}</div>`;
 	} else if (d.docstatus === 1 && frm.is_dirty()) {
 		cta = __("Actualizar Justificações");
@@ -434,7 +521,7 @@ function _fad_footer(frm, w) {
 	});
 }
 
-function _fad_avatar(nome) {
+function _fad_avatar(nome, tam) {
 	const limpo = (nome || "").trim();
 	const partes = limpo.split(/\s+/).filter(Boolean);
 	const ini = partes.length
@@ -442,119 +529,139 @@ function _fad_avatar(nome) {
 		: "?";
 	let h = 0;
 	for (let i = 0; i < limpo.length; i++) h = (h * 31 + limpo.charCodeAt(i)) % 360;
-	return `<span class="fad-ava" style="background:hsl(${h},42%,38%)">${frappe.utils.escape_html(ini)}</span>`;
+	return `<span class="fad-ava ${tam === "sm" ? "fad-ava-sm" : ""}" style="background:hsl(${h},38%,46%)">${frappe.utils.escape_html(ini)}</span>`;
 }
 
-// ─── Self-injected CSS (ASCII only) — Ausências deck tokens, own scope ─────────────
+// ─── Self-injected CSS (ASCII only). Frappe theme vars => light + dark mode ───────
 function _fad_inject_css() {
 	if (document.getElementById("sigos-fad-deck-css")) return;
 	const css = `
+#sigos-fad-deck, .fad-dlg {
+	--fad-navy: #1a3a5c; --fad-gold: #e8a020;
+	--fad-bg: var(--card-bg, #fff); --fad-soft: var(--subtle-fg, #f4f6f9);
+	--fad-bd: var(--border-color, #e3e8ef); --fad-tx: var(--text-color, #1f2a37); --fad-mu: var(--text-muted, #6b7685);
+	--fad-red: #c2412d; --fad-red-bg: rgba(224,92,92,.10); --fad-red-bd: rgba(224,92,92,.28);
+	--fad-grn: #1f8a55; --fad-grn-bg: rgba(47,165,106,.11); --fad-grn-bd: rgba(47,165,106,.30);
+}
 #sigos-fad-deck {
-	margin: 0 0 14px; padding: 16px 18px; border-radius: 14px; color: #fff;
-	background: linear-gradient(135deg, #234a73 0%, #1a3a5c 60%, #14304c 100%);
-	box-shadow: 0 8px 24px rgba(20,48,76,.28), inset 0 1px 0 rgba(255,255,255,.08);
-	border: 1px solid rgba(255,255,255,.06);
+	position: relative; margin: 0 0 14px; padding: 20px 20px 16px; border-radius: 14px; overflow: visible;
+	background: var(--fad-bg); color: var(--fad-tx); border: 1px solid var(--fad-bd);
+	box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 6px 18px rgba(16,24,40,.05);
 }
-.fad-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.fad-title { font-family: var(--sigos-display, system-ui); font-weight: 700; font-size: 1.18em; letter-spacing: .03em; text-transform: uppercase; line-height: 1; }
-.fad-chip { flex: none; padding: 5px 11px; border-radius: 999px; white-space: nowrap; font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; border: 1px solid transparent; }
-.fad-chip-ok   { background: rgba(47,165,106,.18); color: #8fe6b8; border-color: rgba(47,165,106,.4); }
-.fad-chip-wait { background: rgba(255,255,255,.1); color: rgba(255,255,255,.75); }
-.fad-chip-lock { background: rgba(232,160,32,.2); color: #f4cd84; border-color: rgba(232,160,32,.45); }
-.fad-chip-off  { background: rgba(224,92,92,.2); color: #ffb4b4; border-color: rgba(224,92,92,.5); }
-.fad-controls { display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap; align-items: flex-end; }
-.fad-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 150px; max-width: 220px; }
-.fad-field-wide { flex: 3; max-width: none; }
-.fad-field > label { font-size: .7em; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: rgba(255,255,255,.65); margin: 0; }
-.fad-lead { font-size: .8em; color: rgba(255,255,255,.6); padding-bottom: 7px; }
-#sigos-fad-deck .frappe-control { margin: 0 !important; }
+#sigos-fad-deck::before {
+	content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 14px 14px 0 0;
+	background: linear-gradient(90deg, #1a3a5c 0%, #2c5d8f 55%, #e8a020 100%);
+}
+.fad-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.fad-title { font-family: var(--sigos-display, system-ui); font-weight: 700; font-size: 1.12em; letter-spacing: .03em; text-transform: uppercase; color: var(--fad-navy); line-height: 1.1; }
+.fad-sub { margin-top: 4px; font-size: .8em; color: var(--fad-mu); }
+.fad-head-side { display: flex; align-items: center; gap: 10px; }
+.fad-date { display: flex; align-items: center; gap: 8px; }
+.fad-date > span { font-size: .68em; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--fad-mu); }
+.fad-date .frappe-control { margin: 0 !important; width: 140px; }
 #sigos-fad-deck .control-label, #sigos-fad-deck .help-box { display: none !important; }
-#sigos-fad-deck .control-input input {
-	background: rgba(255,255,255,.96); border: 1px solid rgba(255,255,255,.25); border-radius: 8px; color: #1a3a5c; font-weight: 600; height: 32px;
-}
-#sigos-fad-deck .control-value, #sigos-fad-deck .like-disabled-input {
-	color: #fff !important; background: rgba(255,255,255,.08); border-radius: 8px; border-color: rgba(255,255,255,.15);
-	padding: 5px 10px; min-height: 32px; box-sizing: border-box; display: flex; align-items: center;
-}
-.fad-search { margin-top: 16px; position: relative; }
-.fad-search-input { width: 100%; height: 36px; border-radius: 9px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.96); color: #1a3a5c; font-weight: 600; padding: 0 12px; }
-.fad-search-input::placeholder { color: #97a3b0; font-weight: 500; }
-.fad-results:not(:empty) { margin-top: 8px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 6px; max-height: 340px; overflow-y: auto; }
-.fad-res-head { padding: 4px 8px 8px; font-size: .76em; color: rgba(255,255,255,.65); }
-.fad-res-hint { padding: 10px 8px; color: rgba(255,255,255,.6); font-size: .84em; font-style: italic; }
-.fad-grp { margin: 2px 0 6px; }
-.fad-grp + .fad-grp { border-top: 1px solid rgba(255,255,255,.08); padding-top: 4px; }
-.fad-grp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px 4px; font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #8fd0ff; }
-.fad-grp-n { color: rgba(255,255,255,.55); font-weight: 600; }
-.fad-res { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 8px; cursor: pointer; }
-.fad-res:hover { background: rgba(255,255,255,.1); }
-.fad-res.is-active { background: rgba(255,255,255,.14); outline: 1px solid rgba(255,255,255,.3); }
-.fad-res.is-off { opacity: .55; cursor: default; padding-left: 40px; }
+#sigos-fad-deck .control-input input { height: 32px; border-radius: 8px; font-weight: 600; }
+#sigos-fad-deck .control-value, #sigos-fad-deck .like-disabled-input { min-height: 32px; padding: 5px 10px; border-radius: 8px; font-weight: 600; display: flex; align-items: center; }
+.fad-chip { padding: 4px 10px; border-radius: 999px; font-size: .68em; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; border: 1px solid transparent; }
+.fad-chip-wait { background: var(--fad-soft); color: var(--fad-mu); border-color: var(--fad-bd); }
+.fad-chip-ok   { background: var(--fad-grn-bg); color: var(--fad-grn); border-color: var(--fad-grn-bd); }
+.fad-chip-lock { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
+.fad-chip-off  { background: var(--fad-red-bg); color: var(--fad-red); border-color: var(--fad-red-bd); }
+
+.fad-search { position: relative; margin-top: 16px; }
+.fad-search-ico { position: absolute; left: 13px; top: 9px; color: var(--fad-mu); font-size: 1em; pointer-events: none; transform: rotate(-45deg); }
+.fad-search-input { width: 100%; height: 40px; padding: 0 14px 0 36px; border-radius: 10px; border: 1px solid var(--fad-bd); background: var(--fad-soft); color: var(--fad-tx); font-weight: 500; transition: border-color .15s, box-shadow .15s, background .15s; }
+.fad-search-input:focus { outline: none; background: var(--fad-bg); border-color: #2c5d8f; box-shadow: 0 0 0 3px rgba(44,93,143,.15); }
+.fad-search-input::placeholder { color: var(--fad-mu); }
+.fad-results:not(:empty) { position: absolute; z-index: 20; left: 0; right: 0; top: 46px; max-height: 360px; overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--fad-bg); border: 1px solid var(--fad-bd); box-shadow: 0 12px 32px rgba(16,24,40,.16); }
+.fad-res-hint { padding: 12px; color: var(--fad-mu); font-size: .85em; }
+.fad-grp + .fad-grp { margin-top: 4px; border-top: 1px solid var(--fad-bd); padding-top: 4px; }
+.fad-grp-head { display: flex; justify-content: space-between; padding: 8px 10px 4px; font-size: .66em; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--fad-mu); }
+.fad-res { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.fad-res:hover, .fad-res.is-active { background: var(--fad-soft); }
+.fad-res.is-off { cursor: default; opacity: .6; }
 .fad-res.is-off:hover { background: transparent; }
-.fad-res-plus { width: 22px; height: 22px; border-radius: 50%; background: rgba(47,165,106,.85); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
-.fad-res-info { display: flex; flex-direction: column; min-width: 0; font-size: .9em; flex: 1; }
-.fad-res-meta { font-size: .82em; color: rgba(255,255,255,.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fad-res-tag { flex: none; margin-left: auto; font-size: .66em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.tag-neste { background: rgba(255,255,255,.12); color: rgba(255,255,255,.7); }
-.tag-outro { background: rgba(232,160,32,.2); color: #f4cd84; border: 1px solid rgba(232,160,32,.4); }
-.tag-licenca { background: rgba(90,140,220,.2); color: #a8c8f0; border: 1px solid rgba(90,140,220,.4); }
-.fad-ava { width: 30px; height: 30px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .76em; color: #fff; letter-spacing: .02em; box-shadow: inset 0 -2px 4px rgba(0,0,0,.22), 0 1px 2px rgba(0,0,0,.2); }
-.fad-res .fad-ava { width: 28px; height: 28px; }
-.fad-cards { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
-.fad-cards:empty { display: none; }
-.fad-empty { margin-top: 14px; color: rgba(255,255,255,.6); font-style: italic; font-size: .86em; }
-.fad-card { background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.12); border-left: 3px solid #e05c5c; border-radius: 10px; padding: 10px 12px; animation: fad-in .18s ease-out; }
-.fad-card.is-just { border-left-color: #2fa56a; }
-@keyframes fad-in { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
-.fad-card-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.fad-who { flex: 1 1 220px; min-width: 0; }
-.fad-name { font-weight: 700; font-size: 1em; }
-.fad-meta { display: block; font-size: .78em; color: rgba(255,255,255,.6); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fad-badges { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.fad-bdg { font-size: .68em; font-weight: 700; padding: 2px 8px; border-radius: 999px; letter-spacing: .03em; white-space: nowrap; }
-.fad-bdg b { font-variant-numeric: tabular-nums; }
-.bdg-peso { background: rgba(224,92,92,.18); color: #ffb4b4; border: 1px solid rgba(224,92,92,.4); }
-.bdg-ok   { background: rgba(47,165,106,.16); color: #8fe6b8; border: 1px solid rgba(47,165,106,.4); }
-.bdg-mes  { background: rgba(255,255,255,.1); color: rgba(255,255,255,.78); border: 1px solid rgba(255,255,255,.16); }
-.bdg-lock { background: rgba(232,160,32,.16); color: #f4cd84; border: 1px solid rgba(232,160,32,.4); }
-.fad-inline { display: flex; align-items: flex-end; gap: 8px; flex: none; }
-.fad-f { display: flex; flex-direction: column; gap: 3px; margin: 0; }
-.fad-f > span { font-size: .68em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: rgba(255,255,255,.6); }
-.fad-num { width: 64px; height: 32px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.96); color: #1a3a5c; font-weight: 700; padding: 0 8px; text-align: center; }
-.fad-num:disabled { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.15); }
-.fad-toggle { height: 32px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25); color: #fff; border-radius: 999px; padding: 0 14px; font-weight: 700; font-size: .8em; cursor: pointer; white-space: nowrap; }
-.fad-toggle:hover:not([disabled]) { background: rgba(255,255,255,.18); }
-.fad-toggle.is-on { background: rgba(47,165,106,.85); border-color: rgba(47,165,106,.9); }
-.fad-toggle[disabled] { opacity: .6; cursor: default; }
-.fad-remove { background: rgba(255,255,255,.1); border: none; color: #ffb4b4; width: 26px; height: 26px; border-radius: 7px; font-size: 1.1em; line-height: 1; cursor: pointer; flex: none; }
-.fad-remove:hover { background: rgba(224,92,92,.3); }
-.fad-motivo { display: block; width: 100%; margin-top: 9px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.92); color: #1a3a5c; font-weight: 600; font-size: .86em; padding: 0 10px; }
-.fad-motivo::placeholder { color: #97a3b0; font-weight: 500; }
-.fad-motivo:disabled { background: rgba(255,255,255,.06); color: rgba(255,255,255,.8); border-color: rgba(255,255,255,.1); }
-.fad-tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.fad-tile { min-width: 100px; flex: 1; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; gap: 2px; }
-.fad-tile .n { font-family: var(--sigos-display, system-ui); font-weight: 700; font-size: 1.5em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.fad-tile .lbl { font-size: .68em; text-transform: uppercase; letter-spacing: .05em; color: rgba(255,255,255,.65); }
-.fad-tile.t-aus .n { color: #ff9d9d; }
-.fad-tile.t-sub .n { color: #8fd0ff; }
-.fad-tile.t-mdb .n { color: #8fe6b8; }
-.fad-tile.t-he .n { color: #ffb27a; }
-.fad-periodo { margin-top: 8px; font-size: .74em; color: rgba(255,255,255,.55); }
-[data-fad-footer]:not(:empty) { margin-top: 14px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.fad-res-info { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .88em; }
+.fad-res-info span { font-size: .84em; color: var(--fad-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fad-res-add { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #2c5d8f; border: 1px solid rgba(44,93,143,.35); flex: none; transition: all .12s; }
+.fad-res:hover .fad-res-add, .fad-res.is-active .fad-res-add { background: #2c5d8f; color: #fff; border-color: #2c5d8f; }
+.fad-tag { flex: none; font-size: .64em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; background: var(--fad-soft); color: var(--fad-mu); border: 1px solid var(--fad-bd); }
+.fad-tag-warn { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
+.fad-tag-info { background: rgba(44,93,143,.10); color: #2c5d8f; border-color: rgba(44,93,143,.3); }
+
+.fad-ava { width: 36px; height: 36px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: .78em; letter-spacing: .02em; }
+.fad-ava-sm { width: 28px; height: 28px; font-size: .68em; }
+
+.fad-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 16px; }
+.fad-grid:empty { display: none; }
+.fad-card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--fad-bg); border: 1px solid var(--fad-bd); transition: box-shadow .15s, transform .15s, border-color .15s; animation: fad-in .2s ease-out; }
+.fad-card:hover { border-color: rgba(44,93,143,.35); box-shadow: 0 6px 16px rgba(16,24,40,.08); transform: translateY(-1px); }
+@keyframes fad-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+.fad-card-head { display: flex; align-items: center; gap: 11px; min-width: 0; padding-right: 18px; }
+.fad-who { min-width: 0; }
+.fad-name { font-weight: 650; font-size: .95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fad-meta { font-size: .76em; color: var(--fad-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fad-x { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--fad-mu); font-size: 1.15em; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.fad-card:hover .fad-x { opacity: 1; }
+.fad-x:hover { background: var(--fad-red-bg); color: var(--fad-red); }
+.fad-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fad-step { display: inline-flex; align-items: center; height: 30px; border-radius: 999px; background: var(--fad-soft); border: 1px solid var(--fad-bd); }
+.fad-step button { width: 28px; height: 28px; border: none; background: transparent; border-radius: 50%; color: var(--fad-tx); font-weight: 700; cursor: pointer; }
+.fad-step button:hover:not([disabled]) { background: var(--fad-bd); }
+.fad-step button[disabled] { opacity: .3; cursor: default; }
+.fad-step > span { min-width: 52px; text-align: center; font-size: .82em; }
+.fad-step b { font-variant-numeric: tabular-nums; }
+.fad-step i { font-style: normal; color: var(--fad-mu); }
+.fad-step.is-ro button { display: none; }
+.fad-step.is-ro > span { padding: 0 12px; }
+.fad-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 62%; padding: 0 12px; border-radius: 999px; font-size: .76em; font-weight: 650; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--fad-red-bg); color: var(--fad-red); border: 1px solid var(--fad-red-bd); transition: filter .12s; }
+.fad-pill:hover { filter: brightness(.96); }
+.fad-pill.is-just { background: var(--fad-grn-bg); color: var(--fad-grn); border-color: var(--fad-grn-bd); }
+.fad-pill.is-proc { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
+.fad-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.fad-pill-nota { margin-left: 2px; opacity: .75; }
+.fad-datas { margin-top: -4px; font-size: .72em; color: var(--fad-mu); }
+
+.fad-empty { margin-top: 16px; padding: 22px; border-radius: 12px; border: 1px dashed var(--fad-bd); text-align: center; display: flex; flex-direction: column; gap: 4px; color: var(--fad-mu); font-size: .86em; }
+.fad-empty b { color: var(--fad-tx); font-weight: 600; }
+
+.fad-resumo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fad-bd); }
+.fad-stat { display: flex; align-items: baseline; gap: 6px; }
+.fad-stat b { font-family: var(--sigos-display, system-ui); font-size: 1.25em; font-variant-numeric: tabular-nums; color: var(--fad-navy); }
+.fad-stat span { font-size: .78em; color: var(--fad-mu); }
+.fad-stat.is-ok b { color: var(--fad-grn); }
+.fad-stat.is-warn b { color: var(--fad-red); }
+.fad-periodo { margin-left: auto; font-size: .74em; color: var(--fad-mu); }
+
+[data-fad-footer]:not(:empty) { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .fad-cta-row { display: flex; justify-content: flex-end; }
-.fad-cta { background: #e8a020; color: #14304c; border: none; border-radius: 9px; padding: 9px 24px; font-weight: 800; font-size: .95em; letter-spacing: .02em; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+.fad-cta { background: var(--fad-gold); color: #14304c; border: none; border-radius: 9px; padding: 9px 26px; font-weight: 800; font-size: .92em; cursor: pointer; box-shadow: 0 2px 6px rgba(232,160,32,.35); transition: background .12s; }
 .fad-cta:hover { background: #f2b542; }
-.fad-note { font-size: .84em; font-weight: 600; color: #f4cd84; background: rgba(232,160,32,.12); border: 1px solid rgba(232,160,32,.3); border-radius: 9px; padding: 8px 12px; }
-.fad-note a { color: #fff; text-decoration: underline; }
+.fad-note { font-size: .82em; color: #8a5a06; background: rgba(232,160,32,.10); border: 1px solid rgba(232,160,32,.3); border-radius: 9px; padding: 8px 12px; }
+.fad-note a { color: inherit; text-decoration: underline; font-weight: 600; }
+
+.fad-dlg-who { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.fad-dlg-who > div { display: flex; flex-direction: column; min-width: 0; }
+.fad-dlg-who span { font-size: .8em; color: var(--fad-mu); }
+.fad-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
+.fad-seg button { text-align: left; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--fad-bd); background: var(--fad-bg); color: var(--fad-tx); cursor: pointer; display: flex; flex-direction: column; gap: 3px; transition: all .12s; }
+.fad-seg button span { font-size: .78em; color: var(--fad-mu); }
+.fad-seg button[data-v="0"].is-on { border-color: var(--fad-red); background: var(--fad-red-bg); }
+.fad-seg button[data-v="0"].is-on b { color: var(--fad-red); }
+.fad-seg button[data-v="1"].is-on { border-color: var(--fad-grn); background: var(--fad-grn-bg); }
+.fad-seg button[data-v="1"].is-on b { color: var(--fad-grn); }
+.fad-seg.is-ro button { cursor: default; }
+.fad-seg.is-ro button:not(.is-on) { opacity: .45; }
+.fad-dlg-note { margin-top: 8px; font-size: .8em; color: #8a5a06; background: rgba(232,160,32,.10); border-radius: 8px; padding: 7px 10px; }
+
 @media (max-width: 640px) {
-	#sigos-fad-deck { padding: 12px 13px; }
-	.fad-field { max-width: none; min-width: 100%; }
-	.fad-results:not(:empty) { max-height: 55vh; }
-	.fad-res { padding: 11px 9px; }
-	.fad-inline { width: 100%; }
-	.fad-toggle { flex: 1; }
-	.fad-tile { min-width: calc(50% - 8px); }
+	#sigos-fad-deck { padding: 16px 13px 13px; }
+	.fad-head-side { width: 100%; justify-content: space-between; }
+	.fad-grid { grid-template-columns: 1fr; }
+	.fad-x { opacity: 1; }
+	.fad-periodo { margin-left: 0; width: 100%; }
 	.fad-cta { width: 100%; padding: 12px; }
+	.fad-seg { grid-template-columns: 1fr; }
 }
 `;
 	const s = document.createElement("style");
