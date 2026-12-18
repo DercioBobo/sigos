@@ -319,6 +319,252 @@ def remover_marca(posto, ausencia_doc, ausencia_row):
 	return remover_marca_ausencia(ausencia_doc, ausencia_row)
 
 
+# ─── Participação (disciplinary report filed from the posto) ──────────────────
+# Same model as the Ausências endpoints: SMV's backend passes `posto`, SIGOS
+# re-checks the infractor actually belongs to that posto, and the record is
+# always a DRAFT — the SMV Integration role has create/write but no submit on
+# Participacao (if_owner: it only ever sees/edits the ones it created). CCO
+# reviews and submits from SIGOS, which is what notifies the Jurista and runs
+# the accumulation rule. Participacao.validate() runs in full (prazo de
+# conhecimento, participante ≠ infractor, testemunhas, horas normalisation).
+
+_GRAVIDADES = ("Baixa", "Média", "Alta")
+
+
+def _lista(valor):
+	"""Accept a JSON string (form-encoded call) or an already-parsed list."""
+	if valor in (None, ""):
+		return []
+	if isinstance(valor, str):
+		valor = frappe.parse_json(valor)
+	if not isinstance(valor, list):
+		frappe.throw(_("Esperava-se uma lista."))
+	return valor
+
+
+def _vigilante_pertence_ao_posto(vigilante, posto, data):
+	"""Escalado there on `data`, or that's his assigned posto."""
+	if _vigilante_escalado_no_posto(vigilante, posto, data):
+		return True
+	return frappe.db.get_value("Vigilante", vigilante, "posto_de_vigilancia") == posto
+
+
+@frappe.whitelist()
+def get_opcoes_participacao():
+	"""Active infraction types + gravidade levels. `pede_descricao: true` means
+	`outras_descricao` becomes mandatory when that type is sent; the type's
+	`gravidade_sugerida` is what's used when `gravidade` is omitted."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	tipos = frappe.get_all(
+		"Tipo De Infracao",
+		filters={"ativo": 1},
+		fields=["name as tipo_de_infracao", "gravidade_sugerida", "pede_descricao", "descricao", "ordem"],
+		order_by="ordem asc, name asc",
+	)
+	# ordem 0 = "at the end" (Tipo De Infracao.ordem description)
+	tipos.sort(key=lambda t: (t.ordem in (0, None), t.ordem or 0, t.tipo_de_infracao))
+	for t in tipos:
+		t.pede_descricao = bool(t.pede_descricao)
+		t.pop("ordem", None)
+	from sigos.disciplinar.prazos import prazo_participacao
+	return {
+		"tipos_de_infracao": tipos,
+		"gravidade": list(_GRAVIDADES),
+		"prazo_participacao_dias": prazo_participacao(),
+	}
+
+
+@frappe.whitelist()
+def get_vigilantes_posto(posto, data=None):
+	"""Guards that belong to this posto — escalados there on `data` (any período)
+	plus those whose assigned posto it is. The pool for the infractor, the
+	participante and the testemunhas on criar_participacao."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+	data = data or nowdate()
+	return frappe.db.sql(
+		"""
+		SELECT v.name AS vigilante, v.nome_completo, v.mecanografico, v.categoria
+		FROM `tabVigilante` v
+		WHERE v.status != 'Demitido'
+		  AND (
+			v.posto_de_vigilancia = %(posto)s
+			OR EXISTS (
+				SELECT 1 FROM `tabTabela De Escala De Vigilante` te
+				JOIN `tabEscala Do Vigilante` e ON e.name = te.parent AND e.estado = 'Activo'
+				WHERE te.vigilante = v.name AND te.posto = %(posto)s AND te.data = %(data)s
+			)
+		  )
+		ORDER BY v.nome_completo
+		""",
+		{"posto": posto, "data": data},
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def criar_participacao(
+	posto, vigilante, relato, infracoes,
+	data=None, horas=None, data_conhecimento_infracao=None,
+	gravidade=None, outras_descricao=None,
+	participante=None, participante_nome=None, participante_numero=None, participante_categoria=None,
+	testemunhas=None, referencia_externa=None,
+):
+	"""File one Participação against `vigilante` from `posto`, as a DRAFT.
+
+	Mandatory: posto, vigilante, relato, infracoes (≥1), and the participante
+	(`participante` OR `participante_nome`); `outras_descricao` too when any
+	infracção has pede_descricao. Everything else is optional.
+
+	Idempotent by `referencia_externa` (SMV's own id for the report): a retry
+	with the same value returns the participação already created instead of a
+	duplicate. Without it every call creates a new record."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+
+	referencia_externa = (referencia_externa or "").strip() or None
+	if referencia_externa:
+		existente = frappe.db.get_value(
+			"Participacao", {"referencia_externa": referencia_externa},
+			["name", "docstatus"], as_dict=True,
+		)
+		if existente:
+			return {"participacao": existente.name, "docstatus": existente.docstatus, "ja_existia": True}
+
+	from frappe.utils import getdate
+	data = data or nowdate()
+	if getdate(data) > getdate(nowdate()):
+		frappe.throw(_("A Data da Infracção não pode ser no futuro."))
+
+	if not frappe.db.exists("Vigilante", vigilante):
+		frappe.throw(_("Vigilante <b>{0}</b> não existe.").format(vigilante), frappe.DoesNotExistError)
+	if not _vigilante_pertence_ao_posto(vigilante, posto, data):
+		frappe.throw(
+			_("O vigilante <b>{0}</b> não está escalado nem afecto ao posto <b>{1}</b> em {2} — "
+			  "esta participação não pode ser registada a partir deste posto.").format(vigilante, posto, data),
+			frappe.PermissionError,
+		)
+
+	if not (relato or "").strip():
+		frappe.throw(_("Parâmetro 'relato' em falta."))
+
+	tipos = list(dict.fromkeys(t for t in _lista(infracoes) if t))
+	if not tipos:
+		frappe.throw(_("Indique pelo menos uma infracção em 'infracoes'."))
+	info_tipos = {
+		t.name: t for t in frappe.get_all(
+			"Tipo De Infracao", filters={"name": ["in", tipos]},
+			fields=["name", "ativo", "gravidade_sugerida", "pede_descricao"],
+		)
+	}
+	invalidos = [t for t in tipos if t not in info_tipos or not info_tipos[t].ativo]
+	if invalidos:
+		frappe.throw(_("Tipo(s) de infracção inválido(s) ou inactivo(s): {0}").format(", ".join(invalidos)))
+	pedem = [t for t in tipos if info_tipos[t].pede_descricao]
+	if pedem and not (outras_descricao or "").strip():
+		frappe.throw(_("'outras_descricao' é obrigatória para: {0}").format(", ".join(pedem)))
+
+	if gravidade and gravidade not in _GRAVIDADES:
+		frappe.throw(_("Gravidade inválida: {0}").format(gravidade))
+	if not gravidade:
+		sugeridas = [info_tipos[t].gravidade_sugerida for t in tipos if info_tipos[t].gravidade_sugerida in _GRAVIDADES]
+		gravidade = max(sugeridas, key=_GRAVIDADES.index) if sugeridas else "Média"
+
+	if participante and not frappe.db.exists("Vigilante", participante):
+		frappe.throw(_("Participante <b>{0}</b> não existe.").format(participante), frappe.DoesNotExistError)
+	if not participante and not (participante_nome or "").strip():
+		frappe.throw(_("Indique o participante: 'participante' (vigilante) ou 'participante_nome'."))
+
+	linhas_testemunhas = []
+	for t in _lista(testemunhas):
+		if isinstance(t, str):
+			t = {"vigilante": t}
+		linhas_testemunhas.append({
+			"vigilante": t.get("vigilante") or None,
+			"nome": t.get("nome"), "numero": t.get("numero"), "categoria": t.get("categoria"),
+		})
+
+	doc = frappe.get_doc({
+		"doctype": "Participacao",
+		"naming_series": "PART-.YY.-.##",
+		"data": data,
+		"horas": horas,
+		"data_conhecimento_infracao": data_conhecimento_infracao or data,
+		"gravidade": gravidade,
+		"vigilante": vigilante,
+		"posto": posto,
+		"relato": relato.strip(),
+		"infracoes": [{"tipo_de_infracao": t} for t in tipos],
+		"outras_descricao": (outras_descricao or "").strip() or None,
+		"participante": participante or None,
+		"participante_nome": (participante_nome or "").strip() or None,
+		"participante_numero": participante_numero,
+		"participante_categoria": participante_categoria,
+		"tabela_testemunhas": linhas_testemunhas,
+		"referencia_externa": referencia_externa,
+	})
+	doc.insert()
+	return {"participacao": doc.name, "docstatus": doc.docstatus, "ja_existia": False}
+
+
+@frappe.whitelist()
+def get_participacoes(posto, desde=None, ate=None):
+	"""Participações filed for this posto (by anyone), newest first, with their
+	state so the app can show what CCO/the Jurista did with each one.
+	`estado`: Rascunho | Submetida | Recusada | Cancelada."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+	filtros = {"posto": posto}
+	if desde and ate:
+		filtros["data"] = ["between", [desde, ate]]
+	elif desde:
+		filtros["data"] = [">=", desde]
+	elif ate:
+		filtros["data"] = ["<=", ate]
+	rows = frappe.get_all(
+		"Participacao",
+		filters=filtros,
+		fields=[
+			"name as participacao", "data", "horas", "vigilante", "nome_do_vigilante",
+			"tipo_de_infracao", "gravidade", "docstatus", "recusada", "motivo_recusa",
+			"referencia_externa", "processo_disciplinar",
+		],
+		order_by="data desc, creation desc",
+		limit_page_length=500,
+	)
+	for r in rows:
+		r.estado = (
+			"Cancelada" if r.docstatus == 2
+			else "Recusada" if r.recusada
+			else "Submetida" if r.docstatus == 1
+			else "Rascunho"
+		)
+		r.recusada = bool(r.recusada)
+	return rows
+
+
+@frappe.whitelist()
+def remover_participacao(posto, participacao):
+	"""Delete a participação filed in error — only while still a draft, only one
+	this posto filed, and only one the SMV integration itself created."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+	info = frappe.db.get_value("Participacao", participacao, ["posto", "docstatus", "owner"], as_dict=True)
+	if not info:
+		frappe.throw(_("Participação <b>{0}</b> não existe.").format(participacao), frappe.DoesNotExistError)
+	if info.posto != posto:
+		frappe.throw(_("Esta participação não pertence ao posto <b>{0}</b>.").format(posto), frappe.PermissionError)
+	if info.docstatus != 0:
+		frappe.throw(
+			_("A participação <b>{0}</b> já foi submetida — só o CCO a pode alterar no SIGOS.").format(participacao),
+			title=_("Participação Já Submetida"),
+		)
+	if info.owner != SMV_USER and frappe.session.user != "Administrator" and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Esta participação não foi criada pela integração SMV."), frappe.PermissionError)
+	frappe.delete_doc("Participacao", participacao)
+	return {"removido": True}
+
+
 # ─── One-time setup (run by a System Manager, not part of the SMV contract) ───
 
 @frappe.whitelist()

@@ -1,7 +1,7 @@
 # SIGOS ↔ SMV Integration API — contract for the SMV developer
 
 Status: **implemented** — `sigos/mobile_api.py`, role `SMV Integration`
-(write-not-submit on Ausencias). See §0 for the one-time setup a System
+(write-not-submit on Ausencias and Participacao). See §0 for the one-time setup a System
 Manager runs to issue credentials.
 
 ## 1. Architecture — who talks to whom
@@ -226,6 +226,92 @@ Undo a mark made in error, before CCO has submitted it.
 ```
 Fails with a clear error if the sheet is already submitted — at that point
 it's CCO's document to fix, not the app's.
+
+## 4b. Participação (disciplinary report from the posto)
+
+Same rules as Ausências: explicit `posto` on every call, always saved as a
+**draft** (the integration role has create/write but **no submit** on
+Participacao, and only sees the ones it created itself). CCO reviews and
+submits from SIGOS — submission is what notifies the Jurista and runs the
+accumulation rule (3 strikes → Processo Disciplinar).
+
+### `GET mobile_api.get_opcoes_participacao`
+```json
+{
+  "tipos_de_infracao": [
+    { "tipo_de_infracao": "Abandono do posto", "gravidade_sugerida": "Alta", "pede_descricao": false, "descricao": "..." },
+    { "tipo_de_infracao": "Outras", "gravidade_sugerida": "Baixa", "pede_descricao": true, "descricao": null }
+  ],
+  "gravidade": ["Baixa", "Média", "Alta"],
+  "prazo_participacao_dias": 10
+}
+```
+Only active types are returned. Don't hardcode them — SIGOS edits this list.
+
+### `GET mobile_api.get_vigilantes_posto?posto=<posto>&data=YYYY-MM-DD` (`data` optional, defaults to today)
+Guards who belong to the posto: escalados there on `data` (any período) plus
+those whose assigned posto it is. Use it for the infractor, participante and
+testemunhas pickers.
+```json
+[ { "vigilante": "VIG-00123", "nome_completo": "João Alfredo", "mecanografico": "1234", "categoria": "Vigilante" } ]
+```
+
+### `POST mobile_api.criar_participacao`
+
+| Field | Mandatory | Notes |
+|---|---|---|
+| `posto` | **yes** | |
+| `vigilante` | **yes** | The infractor. Must be escalado at `posto` on `data`, or assigned to it. |
+| `relato` | **yes** | Free text — what happened (Reportagem). |
+| `infracoes` | **yes** | List of ≥1 `tipo_de_infracao` from `get_opcoes_participacao`. The first is the principal one. |
+| `participante` **or** `participante_nome` | **yes (one of)** | Who is reporting. `participante` = a Vigilante id (fills number, category and name automatically); otherwise send `participante_nome` (+ optional `participante_numero`, `participante_categoria`). Can't be the infractor. |
+| `outras_descricao` | conditional | **Mandatory** when any sent infracção has `pede_descricao: true`. |
+| `data` | no | Date of the infraction, `YYYY-MM-DD`. Defaults to today. Not in the future. |
+| `horas` | no | Time of the infraction, `HH:MM` (also accepts `14h30`, `14.30`). |
+| `data_conhecimento_infracao` | no | Date the infraction became known. Defaults to `data`. Not in the future, not before `data`, and no more than `prazo_participacao_dias` ago — older is refused ("Prazo Expirado"); only a SIGOS manager can file it then. |
+| `gravidade` | no | `Baixa` / `Média` / `Alta`. Defaults to the highest `gravidade_sugerida` of the infracções sent (else `Média`). |
+| `testemunhas` | no | List — each either a Vigilante id string, or `{ "vigilante": "VIG-..." }`, or `{ "nome": "...", "numero": "...", "categoria": "..." }` for a non-guard. The infractor can't be a witness. |
+| `referencia_externa` | no (recommended) | SMV's own id for this report. Makes the call **idempotent**: a retry with the same value returns the existing participação instead of creating a duplicate. Without it every call creates a new record. |
+
+```json
+{
+  "posto": "PT-MPT-01",
+  "vigilante": "VIG-00123",
+  "data": "2026-12-18",
+  "horas": "14:30",
+  "infracoes": ["Abandono do posto"],
+  "relato": "O vigilante ausentou-se do posto entre as 14h30 e as 15h10 sem autorização.",
+  "participante": "VIG-00456",
+  "testemunhas": ["VIG-00789", { "nome": "Maria Cliente", "categoria": "Cliente" }],
+  "referencia_externa": "smv-occ-98123"
+}
+```
+Response:
+```json
+{ "participacao": "PART-26-07", "docstatus": 0, "ja_existia": false }
+```
+
+### `GET mobile_api.get_participacoes?posto=<posto>&desde=YYYY-MM-DD&ate=YYYY-MM-DD` (`desde`/`ate` optional)
+Participações for the posto, newest first (max 500), with what happened to each:
+```json
+[
+  {
+    "participacao": "PART-26-07", "data": "2026-12-18", "horas": "14:30",
+    "vigilante": "VIG-00123", "nome_do_vigilante": "João Alfredo",
+    "tipo_de_infracao": "Abandono do posto", "gravidade": "Alta",
+    "docstatus": 1, "estado": "Submetida", "recusada": false, "motivo_recusa": null,
+    "referencia_externa": "smv-occ-98123", "processo_disciplinar": null
+  }
+]
+```
+`estado`: `Rascunho` (waiting for CCO) · `Submetida` · `Recusada` (Jurista rejected it, see `motivo_recusa`) · `Cancelada`.
+
+### `POST mobile_api.remover_participacao`
+Delete a participação filed in error — only while still `Rascunho`, only one
+from that `posto`, only one the integration itself created.
+```json
+{ "posto": "PT-MPT-01", "participacao": "PART-26-07" }
+```
 
 ## 5. What NOT to do
 - Don't cache/forward the SIGOS credential to any phone, ever — it lives only

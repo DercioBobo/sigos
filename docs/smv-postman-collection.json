@@ -142,6 +142,102 @@
           "path": ["api", "method", "sigos.mobile_api.remover_marca"]
         }
       }
+    },
+    {
+      "name": "9. get_opcoes_participacao",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "inherit" },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.get_opcoes_participacao",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.get_opcoes_participacao"]
+        }
+      }
+    },
+    {
+      "name": "10. get_vigilantes_posto",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "inherit" },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.get_vigilantes_posto?posto={{posto}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.get_vigilantes_posto"],
+          "query": [
+            { "key": "posto", "value": "{{posto}}" },
+            { "key": "data", "value": "", "disabled": true, "description": "YYYY-MM-DD, opcional — omitir usa hoje" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "11. criar_participacao (mínimo)",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"vigilante\": \"{{vigilante}}\",\n  \"infracoes\": [\"Abandono do posto\"],\n  \"relato\": \"Descrição do que aconteceu.\",\n  \"participante_nome\": \"Chefe de Posto\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.criar_participacao",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.criar_participacao"]
+        }
+      }
+    },
+    {
+      "name": "12. criar_participacao (completo)",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"vigilante\": \"{{vigilante}}\",\n  \"data\": \"2026-12-18\",\n  \"horas\": \"14:30\",\n  \"data_conhecimento_infracao\": \"2026-12-18\",\n  \"infracoes\": [\"Abandono do posto\"],\n  \"gravidade\": \"Alta\",\n  \"relato\": \"O vigilante ausentou-se do posto entre as 14h30 e as 15h10 sem autorização.\",\n  \"participante\": \"VIG-00456\",\n  \"testemunhas\": [\"VIG-00789\", {\"nome\": \"Maria Cliente\", \"categoria\": \"Cliente\"}],\n  \"referencia_externa\": \"smv-occ-98123\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.criar_participacao",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.criar_participacao"]
+        }
+      }
+    },
+    {
+      "name": "13. get_participacoes",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "inherit" },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.get_participacoes?posto={{posto}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.get_participacoes"],
+          "query": [
+            { "key": "posto", "value": "{{posto}}" },
+            { "key": "desde", "value": "", "disabled": true, "description": "YYYY-MM-DD, opcional" },
+            { "key": "ate", "value": "", "disabled": true, "description": "YYYY-MM-DD, opcional" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "14. remover_participacao",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"participacao\": \"PART-26-07\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.remover_participacao",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.remover_participacao"]
+        }
+      }
     }
   ]
 }

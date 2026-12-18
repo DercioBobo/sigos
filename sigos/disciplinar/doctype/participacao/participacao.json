@@ -58,6 +58,7 @@
   "tabela_testemunhas",
   "testemunhas",
   "registado_por",
+  "referencia_externa",
   "sec_suspensao",
   "suspensao_desde",
   "suspensao_ate",
@@ -415,6 +416,16 @@
    "no_copy": 1
   },
   {
+   "fieldname": "referencia_externa",
+   "fieldtype": "Data",
+   "label": "Referência Externa (SMV)",
+   "description": "Id do registo na app do posto — evita duplicados em reenvios.",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1,
+   "depends_on": "eval:doc.referencia_externa"
+  },
+  {
    "fieldname": "sec_suspensao",
    "fieldtype": "Section Break",
    "label": "Suspensão Preventiva",
@@ -529,7 +540,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-23 10:00:00.000000",
+ "modified": "2026-12-18 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Disciplinar",
  "name": "Participacao",
@@ -619,6 +630,22 @@
    "export": 1,
    "print": 1,
    "email": 1,
+   "share": 0
+  },
+  {
+   "role": "SMV Integration",
+   "permlevel": 0,
+   "if_owner": 1,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 0,
+   "cancel": 0,
+   "delete": 1,
+   "report": 0,
+   "export": 0,
+   "print": 0,
+   "email": 0,
    "share": 0
   }
  ],
