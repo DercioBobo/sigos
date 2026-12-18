@@ -7,6 +7,7 @@
  "field_order": [
   "funcionario",
   "nome_do_funcionario",
+  "numero_mecanografico",
   "departamento",
   "dias",
   "data_inicio",
@@ -35,6 +36,13 @@
    "read_only": 1,
    "in_list_view": 1,
    "columns": 3
+  },
+  {
+   "fetch_from": "funcionario.employee_number",
+   "fieldname": "numero_mecanografico",
+   "fieldtype": "Data",
+   "label": "Nº Mecanográfico",
+   "read_only": 1
   },
   {
    "fetch_from": "funcionario.department",
@@ -100,7 +108,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-18 15:00:00.000000",
+ "modified": "2026-12-18 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payroll Ext",
  "name": "Ausencia Administrativa Linha",

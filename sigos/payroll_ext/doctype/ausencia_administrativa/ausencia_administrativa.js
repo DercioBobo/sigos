@@ -1,9 +1,10 @@
 // AUSENCIA ADMINISTRATIVA — the administrativos' sheet of absences, same flow as the
 // Ausências board: pick the Data, tap the search to see every active administrativo
-// (grouped by departamento), click to ADD them. Each person is a compact tile with a
-// Dias stepper and ONE status pill (Desconta / Justificada); the justificação itself
-// (estado + motivo) lives in a modal opened from that pill. Each tile = one
-// Ausencia Administrativa Linha row, written live; the native fields/grid stay the
+// (grouped by departamento), click to ADD them. Each person is one entry (Nome, ID,
+// Nº Mecanográfico, Dias stepper, status pill), shown as a LIST (default) or as
+// CARDS — switchable, remembered per browser. Clicking an entry opens its detail
+// modal, where the justificação (estado + motivo) is set. Each entry = one
+// Ausencia Administrativa Linha row, written live; native fields/grid stay the
 // source of truth (hidden).
 // Light surface on Frappe's own theme vars (works in dark mode); navy/gold kept as
 // accents only. CSS self-injected, scoped to #sigos-fad-deck / .fad-dlg, ASCII only.
@@ -11,6 +12,7 @@
 const FAD_NATIVOS = ["sec_dados", "naming_series", "data", "col_break_1", "n_funcionarios",
 	"total_faltas", "sec_tabela", "faltas"];
 const FAD_LINHA = "Ausencia Administrativa Linha";
+const FAD_VISTA_KEY = "sigos_fad_vista";
 const _fad = { rosterKey: null, roster: null, rosterReq: null, valKey: null, val: null };
 
 frappe.ui.form.on("Ausencia Administrativa", {
@@ -72,6 +74,7 @@ function _fad_add(frm, emp) {
 	const row = frappe.model.add_child(frm.doc, FAD_LINHA, "faltas");
 	row.funcionario = emp.name;
 	row.nome_do_funcionario = emp.employee_name;
+	row.numero_mecanografico = emp.employee_number || null;
 	row.departamento = emp.department || null;
 	row.dias = 1;
 	row.justificada = 0;
@@ -103,6 +106,26 @@ function _fad_valor(r) {
 	return v || null;
 }
 
+function _fad_mec(r) {
+	if (r.numero_mecanografico) return r.numero_mecanografico;
+	const e = (_fad.roster || []).find((x) => x.name === r.funcionario);
+	return (e && e.employee_number) || "";
+}
+
+function _fad_vista() {
+	try { return localStorage.getItem(FAD_VISTA_KEY) === "cards" ? "cards" : "list"; } catch (e) { return "list"; }
+}
+
+function _fad_periodo_txt(frm, r) {
+	const dias = Math.max(cint(r.dias) || 1, 1);
+	const de = r.data_inicio || frm.doc.data;
+	if (!de) return "";
+	const ate = r.data_fim || frappe.datetime.add_days(de, dias - 1);
+	return dias > 1
+		? `${frappe.datetime.str_to_user(de)} → ${frappe.datetime.str_to_user(ate)}`
+		: frappe.datetime.str_to_user(de);
+}
+
 // ─── Deck ───────────────────────────────────────────────────────────────────────
 function _fad_render(frm) {
 	const f = frm.fields_dict.deck_falta;
@@ -114,15 +137,16 @@ function _fad_render(frm) {
 	const c = frm._fad_data;
 	if (c && (c.get_value() || "") !== (frm.doc.data || "")) c.set_value(frm.doc.data || "");
 	_fad_chip(frm, w);
-	_fad_cards(frm, w);
+	_fad_items(frm, w);
 	_fad_resumo(frm, w);
 	_fad_footer(frm, w);
-	_fad_load_roster(frm).then((ok) => { if (ok) _fad_cards(frm, w); });
+	_fad_load_roster(frm).then((ok) => { if (ok) _fad_items(frm, w); });
 	_fad_load_valores(frm, w);
 }
 
 function _fad_build_shell(frm, w, sig) {
 	const ed = frm.doc.docstatus === 0;
+	const vista = _fad_vista();
 	w.html(`
 		<div id="sigos-fad-deck" data-sig="${sig}">
 			<div class="fad-head">
@@ -135,18 +159,36 @@ function _fad_build_shell(frm, w, sig) {
 					<span data-fad-chip></span>
 				</div>
 			</div>
-			${ed ? `
-			<div class="fad-search">
-				<span class="fad-search-ico">&#9906;</span>
-				<input type="text" class="fad-search-input" data-search
-					placeholder="${__("Adicionar funcionário — tocar para ver todos, ou escrever o nome…")}" />
-				<div class="fad-results" data-results></div>
-			</div>` : ""}
-			<div class="fad-grid" data-fad-cards></div>
+			<div class="fad-bar">
+				${ed ? `
+				<div class="fad-search">
+					<span class="fad-search-ico">&#9906;</span>
+					<input type="text" class="fad-search-input" data-search
+						placeholder="${__("Adicionar funcionário — tocar para ver todos, ou escrever nome / ID / nº mecanográfico…")}" />
+					<div class="fad-results" data-results></div>
+				</div>` : `<div class="fad-bar-fill"></div>`}
+				<div class="fad-switch" role="group" aria-label="${__("Vista")}">
+					<button type="button" data-vista="list" class="${vista === "list" ? "is-on" : ""}" title="${__("Lista")}">&#9776; ${__("Lista")}</button>
+					<button type="button" data-vista="cards" class="${vista === "cards" ? "is-on" : ""}" title="${__("Cartões")}">&#9638; ${__("Cartões")}</button>
+				</div>
+			</div>
+			<div class="fad-items fad-view-${vista}" data-fad-items>
+				<div class="fad-thead">
+					<span>${__("Funcionário")}</span><span>${__("Dias")}</span><span>${__("Período")}</span><span>${__("Situação")}</span><span></span>
+				</div>
+			</div>
 			<div class="fad-empty" data-fad-empty></div>
 			<div data-fad-resumo></div>
 			<div data-fad-footer></div>
 		</div>`);
+
+	w.find("[data-vista]").on("click", function () {
+		const v = this.getAttribute("data-vista");
+		try { localStorage.setItem(FAD_VISTA_KEY, v); } catch (e) { /* private mode */ }
+		w.find("[data-vista]").removeClass("is-on");
+		$(this).addClass("is-on");
+		w.find("[data-fad-items]").removeClass("fad-view-list fad-view-cards").addClass(`fad-view-${v}`);
+	});
 
 	const cd = frappe.ui.form.make_control({
 		df: {
@@ -245,7 +287,7 @@ function _fad_results(frm, w, q) {
 		const naFolha = new Set((frm.doc.faltas || []).map((r) => r.funcionario));
 		const termo = _fad_norm(q.trim());
 		const lista = rows.filter((r) => !termo
-			|| _fad_norm(`${r.employee_name} ${r.name} ${r.department || ""} ${r.designation || ""}`).includes(termo));
+			|| _fad_norm(`${r.employee_name} ${r.name} ${r.employee_number || ""} ${r.department || ""}`).includes(termo));
 		if (!lista.length) {
 			$r.html(`<div class="fad-res-hint">${__("Nenhum administrativo encontrado.")}</div>`);
 			return;
@@ -263,10 +305,9 @@ function _fad_results(frm, w, q) {
 				if (naFolha.has(r.name)) tag = `<span class="fad-tag">${__("Adicionado")}</span>`;
 				else if (r.ja_registado) tag = `<span class="fad-tag fad-tag-warn">${__("Já em {0}", [esc(r.ja_registado)])}</span>`;
 				else if (r.licenca) tag = `<span class="fad-tag fad-tag-info">${esc(r.licenca)}</span>`;
+				const ids = [r.name, r.employee_number ? `${__("Nº")} ${r.employee_number}` : ""].filter(Boolean).map(esc).join(" · ");
 				html += `<div class="fad-res ${tag ? "is-off" : ""}" data-emp="${esc(r.name)}">
-					${_fad_avatar(r.employee_name, "sm")}
-					<div class="fad-res-info"><b>${esc(r.employee_name || r.name)}</b>
-						<span>${[r.name, r.designation].filter(Boolean).map(esc).join(" · ")}</span></div>
+					<div class="fad-res-info"><b>${esc(r.employee_name || r.name)}</b><span>${ids}</span></div>
 					${tag || `<span class="fad-res-add">+</span>`}
 				</div>`;
 			});
@@ -282,12 +323,13 @@ function _fad_results(frm, w, q) {
 	});
 }
 
-// ─── Tiles (one per row) ──────────────────────────────────────────────────────────
-function _fad_cards(frm, w) {
-	const $c = w.find("[data-fad-cards]");
+// ─── Entries (same markup; list vs cards is pure CSS on the container) ───────────
+function _fad_items(frm, w) {
+	const $c = w.find("[data-fad-items]");
 	if (!$c.length) return;
 	const rows = (frm.doc.faltas || []).filter((r) => r.funcionario);
 	const ed = frm.doc.docstatus === 0;
+	$c.toggleClass("is-empty", !rows.length);
 	w.find("[data-fad-empty]").toggle(!rows.length).html(ed
 		? `<b>${__("Ninguém marcado ainda.")}</b><span>${__("Use a pesquisa acima para adicionar quem faltou.")}</span>`
 		: `<span>${__("Sem funcionários nesta folha.")}</span>`);
@@ -297,32 +339,32 @@ function _fad_cards(frm, w) {
 	});
 	rows.forEach((r) => {
 		let $k = $c.children().filter(function () { return this.getAttribute("data-row") === r.name; });
-		if (!$k.length) $k = _fad_card_new(frm, r).appendTo($c);
-		_fad_card_update(frm, $k, r);
+		if (!$k.length) $k = _fad_item_new(frm, r).appendTo($c);
+		_fad_item_update(frm, $k, r);
 	});
 }
 
-function _fad_card_new(frm, r) {
+function _fad_item_new(frm, r) {
 	const nome = r.name;
 	const $k = $(`
-		<div class="fad-card" data-row="${frappe.utils.escape_html(nome)}">
-			<button type="button" class="fad-x" data-remove title="${__("Remover")}">&times;</button>
-			<div class="fad-card-head">
-				<span data-ava></span>
-				<div class="fad-who">
-					<div class="fad-name" data-nome></div>
-					<div class="fad-meta" data-meta></div>
-				</div>
+		<div class="fad-item" data-row="${frappe.utils.escape_html(nome)}" tabindex="0">
+			<div class="fad-who">
+				<div class="fad-name" data-nome></div>
+				<div class="fad-ids" data-ids></div>
 			</div>
-			<div class="fad-card-foot">
+			<div class="fad-c-dias">
 				<div class="fad-step" data-step>
 					<button type="button" data-menos aria-label="-">&minus;</button>
 					<span><b data-dias></b> <i data-dias-lbl></i></span>
 					<button type="button" data-mais aria-label="+">+</button>
 				</div>
-				<button type="button" class="fad-pill" data-status></button>
 			</div>
-			<div class="fad-datas" data-datas></div>
+			<div class="fad-c-per">
+				<div data-per></div>
+				<div class="fad-per-extra" data-per-extra></div>
+			</div>
+			<div class="fad-c-status"><span class="fad-pill" data-status></span></div>
+			<button type="button" class="fad-x" data-remove title="${__("Remover")}">&times;</button>
 		</div>`);
 	const passo = (delta) => {
 		const row = _fad_row(frm, nome);
@@ -330,32 +372,30 @@ function _fad_card_new(frm, r) {
 		const v = Math.min(Math.max((cint(row.dias) || 1) + delta, 1), 31);
 		if (v !== cint(row.dias)) frappe.model.set_value(row.doctype, row.name, "dias", v);
 	};
-	$k.find("[data-menos]").on("click", () => passo(-1));
-	$k.find("[data-mais]").on("click", () => passo(1));
-	$k.find("[data-status]").on("click", () => {
-		const row = _fad_row(frm, nome);
-		if (row) _fad_modal(frm, row);
-	});
-	$k.find("[data-remove]").on("click", () => {
+	$k.find("[data-menos]").on("click", (e) => { e.stopPropagation(); passo(-1); });
+	$k.find("[data-mais]").on("click", (e) => { e.stopPropagation(); passo(1); });
+	$k.find("[data-remove]").on("click", (e) => {
+		e.stopPropagation();
 		const row = _fad_row(frm, nome);
 		if (row && frm.doc.docstatus === 0) _fad_remove(frm, row);
 	});
+	// The whole entry opens the detail / justificação modal.
+	const abrir = () => { const row = _fad_row(frm, nome); if (row) _fad_modal(frm, row); };
+	$k.on("click", abrir);
+	$k.on("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } });
 	return $k;
 }
 
-function _fad_card_update(frm, $k, r) {
+function _fad_item_update(frm, $k, r) {
 	const esc = frappe.utils.escape_html;
 	const ed = frm.doc.docstatus === 0;
-	const emp = (_fad.roster || []).find((x) => x.name === r.funcionario) || {};
-	const nome = r.nome_do_funcionario || emp.employee_name || r.funcionario;
 	const dias = Math.max(cint(r.dias) || 1, 1);
 	const v = _fad_valor(r);
+	const mec = _fad_mec(r);
 
-	const $ava = $k.find("[data-ava]");
-	if ($ava.attr("data-n") !== nome) $ava.attr("data-n", nome).html(_fad_avatar(nome));
-	$k.find("[data-nome]").text(nome).attr("title", nome);
-	$k.find("[data-meta]").html([r.funcionario, r.departamento || emp.department]
-		.filter(Boolean).map(esc).join(" · "));
+	$k.find("[data-nome]").text(r.nome_do_funcionario || r.funcionario).attr("title", r.nome_do_funcionario || "");
+	$k.find("[data-ids]").html(
+		`<span>${esc(r.funcionario)}</span>${mec ? `<span>${__("Nº Mec.")} <b>${esc(mec)}</b></span>` : ""}`);
 
 	$k.find("[data-dias]").text(dias);
 	$k.find("[data-dias-lbl]").text(dias === 1 ? __("dia") : __("dias"));
@@ -363,14 +403,9 @@ function _fad_card_update(frm, $k, r) {
 	$k.find("[data-menos]").prop("disabled", !ed || dias <= 1);
 	$k.find("[data-mais]").prop("disabled", !ed || dias >= 31);
 
-	const de = r.data_inicio || frm.doc.data;
-	const ate = r.data_fim || (de ? frappe.datetime.add_days(de, dias - 1) : null);
-	let datas = de && dias > 1 && ate
-		? `${frappe.datetime.str_to_user(de)} → ${frappe.datetime.str_to_user(ate)}` : "";
-	if (v && flt(v.faltas_periodo)) {
-		datas += `${datas ? " · " : ""}${__("+{0} já no período", [flt(v.faltas_periodo)])}`;
-	}
-	$k.find("[data-datas]").text(datas).toggle(!!datas);
+	$k.find("[data-per]").text(_fad_periodo_txt(frm, r));
+	$k.find("[data-per-extra]").text(v && flt(v.faltas_periodo)
+		? __("+{0} já neste período", [flt(v.faltas_periodo)]) : "");
 
 	const nota = r.motivo ? `<span class="fad-pill-nota" title="${esc(r.motivo)}">&#9998;</span>` : "";
 	let pill;
@@ -385,24 +420,25 @@ function _fad_card_update(frm, $k, r) {
 	$k.find("[data-status]")
 		.toggleClass("is-just", !!r.justificada && !r.processado_em_folha)
 		.toggleClass("is-proc", !!r.processado_em_folha)
-		.attr("title", _fad_pode_justif(frm, r) ? __("Justificação") : __("Ver justificação"))
 		.html(pill);
-	$k.toggleClass("is-just", !!r.justificada);
+	$k.attr("title", _fad_pode_justif(frm, r) ? __("Clique para ver detalhes e justificar") : __("Clique para ver detalhes"));
 	$k.find("[data-remove]").toggle(ed);
 }
 
-// ─── Justificação modal ───────────────────────────────────────────────────────────
+// ─── Detail / justificação modal ──────────────────────────────────────────────────
 function _fad_modal(frm, r) {
 	const esc = frappe.utils.escape_html;
 	const pode = _fad_pode_justif(frm, r);
 	const nome = r.nome_do_funcionario || r.funcionario;
 	const dias = Math.max(cint(r.dias) || 1, 1);
 	const v = _fad_valor(r);
-	const desconto = v && flt(v.valor_por_falta) ? format_currency(dias * flt(v.valor_por_falta)) : null;
+	const mec = _fad_mec(r);
+	const vpf = v ? flt(v.valor_por_falta) : 0;
 	let just = !!r.justificada;
 
 	const d = new frappe.ui.Dialog({
-		title: __("Justificação"),
+		title: esc(nome),
+		size: "small",
 		fields: [
 			{ fieldtype: "HTML", fieldname: "topo" },
 			{
@@ -425,18 +461,21 @@ function _fad_modal(frm, r) {
 	});
 	d.$wrapper.addClass("fad-dlg");
 
-	const datas = frm.doc.data
-		? frappe.datetime.str_to_user(frm.doc.data) + (dias > 1 ? ` → ${frappe.datetime.str_to_user(frappe.datetime.add_days(frm.doc.data, dias - 1))}` : "")
-		: "";
+	const linha = (k, val) => val ? `<div class="fad-kv"><span>${k}</span><b>${val}</b></div>` : "";
 	const $topo = d.fields_dict.topo.$wrapper;
 	$topo.html(`
-		<div class="fad-dlg-who">
-			${_fad_avatar(nome)}
-			<div><b>${esc(nome)}</b><span>${esc(r.funcionario)} · ${dias} ${dias === 1 ? __("dia") : __("dias")}${datas ? " · " + datas : ""}</span></div>
+		<div class="fad-kvs">
+			${linha(__("ID"), esc(r.funcionario))}
+			${linha(__("Nº Mecanográfico"), mec ? esc(mec) : "—")}
+			${linha(__("Período"), esc(_fad_periodo_txt(frm, r)))}
+			${linha(__("Dias"), `${dias} ${dias === 1 ? __("falta") : __("faltas")}`)}
+			${v ? linha(__("Já neste período"), `${flt(v.faltas_periodo)}`) : ""}
+			${vpf ? linha(__("Valor por falta"), format_currency(vpf)) : ""}
 		</div>
+		<div class="fad-seg-lbl">${__("Justificação")}</div>
 		<div class="fad-seg ${pode ? "" : "is-ro"}">
 			<button type="button" data-v="0">
-				<b>${__("Não justificada")}</b><span>${desconto ? __("Desconta ≈ {0}", [desconto]) : __("Desconta no salário")}</span>
+				<b>${__("Não justificada")}</b><span>${vpf ? __("Desconta ≈ {0}", [format_currency(dias * vpf)]) : __("Desconta no salário")}</span>
 			</button>
 			<button type="button" data-v="1">
 				<b>${__("Justificada")}</b><span>${__("Conta, mas não desconta")}</span>
@@ -463,7 +502,7 @@ function _fad_load_valores(frm, w) {
 	}).then((r) => {
 		if (_fad.valKey !== key) return;
 		_fad.val = r || null;
-		_fad_cards(frm, w);
+		_fad_items(frm, w);
 		_fad_resumo(frm, w);
 	});
 }
@@ -521,30 +560,19 @@ function _fad_footer(frm, w) {
 	});
 }
 
-function _fad_avatar(nome, tam) {
-	const limpo = (nome || "").trim();
-	const partes = limpo.split(/\s+/).filter(Boolean);
-	const ini = partes.length
-		? ((partes[0][0] || "") + (partes.length > 1 ? partes[partes.length - 1][0] : "")).toUpperCase()
-		: "?";
-	let h = 0;
-	for (let i = 0; i < limpo.length; i++) h = (h * 31 + limpo.charCodeAt(i)) % 360;
-	return `<span class="fad-ava ${tam === "sm" ? "fad-ava-sm" : ""}" style="background:hsl(${h},38%,46%)">${frappe.utils.escape_html(ini)}</span>`;
-}
-
 // ─── Self-injected CSS (ASCII only). Frappe theme vars => light + dark mode ───────
 function _fad_inject_css() {
 	if (document.getElementById("sigos-fad-deck-css")) return;
 	const css = `
 #sigos-fad-deck, .fad-dlg {
-	--fad-navy: #1a3a5c; --fad-gold: #e8a020;
+	--fad-navy: #1a3a5c; --fad-blue: #2c5d8f; --fad-gold: #e8a020;
 	--fad-bg: var(--card-bg, #fff); --fad-soft: var(--subtle-fg, #f4f6f9);
 	--fad-bd: var(--border-color, #e3e8ef); --fad-tx: var(--text-color, #1f2a37); --fad-mu: var(--text-muted, #6b7685);
 	--fad-red: #c2412d; --fad-red-bg: rgba(224,92,92,.10); --fad-red-bd: rgba(224,92,92,.28);
 	--fad-grn: #1f8a55; --fad-grn-bg: rgba(47,165,106,.11); --fad-grn-bd: rgba(47,165,106,.30);
 }
 #sigos-fad-deck {
-	position: relative; margin: 0 0 14px; padding: 20px 20px 16px; border-radius: 14px; overflow: visible;
+	position: relative; margin: 0 0 14px; padding: 20px 20px 16px; border-radius: 14px;
 	background: var(--fad-bg); color: var(--fad-tx); border: 1px solid var(--fad-bd);
 	box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 6px 18px rgba(16,24,40,.05);
 }
@@ -568,43 +596,46 @@ function _fad_inject_css() {
 .fad-chip-lock { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
 .fad-chip-off  { background: var(--fad-red-bg); color: var(--fad-red); border-color: var(--fad-red-bd); }
 
-.fad-search { position: relative; margin-top: 16px; }
-.fad-search-ico { position: absolute; left: 13px; top: 9px; color: var(--fad-mu); font-size: 1em; pointer-events: none; transform: rotate(-45deg); }
+/* Search + view switcher bar */
+.fad-bar { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.fad-bar-fill { flex: 1; }
+.fad-search { position: relative; flex: 1; min-width: 0; }
+.fad-search-ico { position: absolute; left: 13px; top: 9px; color: var(--fad-mu); pointer-events: none; transform: rotate(-45deg); }
 .fad-search-input { width: 100%; height: 40px; padding: 0 14px 0 36px; border-radius: 10px; border: 1px solid var(--fad-bd); background: var(--fad-soft); color: var(--fad-tx); font-weight: 500; transition: border-color .15s, box-shadow .15s, background .15s; }
-.fad-search-input:focus { outline: none; background: var(--fad-bg); border-color: #2c5d8f; box-shadow: 0 0 0 3px rgba(44,93,143,.15); }
+.fad-search-input:focus { outline: none; background: var(--fad-bg); border-color: var(--fad-blue); box-shadow: 0 0 0 3px rgba(44,93,143,.15); }
 .fad-search-input::placeholder { color: var(--fad-mu); }
 .fad-results:not(:empty) { position: absolute; z-index: 20; left: 0; right: 0; top: 46px; max-height: 360px; overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--fad-bg); border: 1px solid var(--fad-bd); box-shadow: 0 12px 32px rgba(16,24,40,.16); }
 .fad-res-hint { padding: 12px; color: var(--fad-mu); font-size: .85em; }
 .fad-grp + .fad-grp { margin-top: 4px; border-top: 1px solid var(--fad-bd); padding-top: 4px; }
 .fad-grp-head { display: flex; justify-content: space-between; padding: 8px 10px 4px; font-size: .66em; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--fad-mu); }
-.fad-res { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.fad-res { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .fad-res:hover, .fad-res.is-active { background: var(--fad-soft); }
 .fad-res.is-off { cursor: default; opacity: .6; }
 .fad-res.is-off:hover { background: transparent; }
 .fad-res-info { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: .88em; }
 .fad-res-info span { font-size: .84em; color: var(--fad-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fad-res-add { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #2c5d8f; border: 1px solid rgba(44,93,143,.35); flex: none; transition: all .12s; }
-.fad-res:hover .fad-res-add, .fad-res.is-active .fad-res-add { background: #2c5d8f; color: #fff; border-color: #2c5d8f; }
+.fad-res-add { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: var(--fad-blue); border: 1px solid rgba(44,93,143,.35); flex: none; transition: all .12s; }
+.fad-res:hover .fad-res-add, .fad-res.is-active .fad-res-add { background: var(--fad-blue); color: #fff; border-color: var(--fad-blue); }
 .fad-tag { flex: none; font-size: .64em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; background: var(--fad-soft); color: var(--fad-mu); border: 1px solid var(--fad-bd); }
 .fad-tag-warn { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
-.fad-tag-info { background: rgba(44,93,143,.10); color: #2c5d8f; border-color: rgba(44,93,143,.3); }
+.fad-tag-info { background: rgba(44,93,143,.10); color: var(--fad-blue); border-color: rgba(44,93,143,.3); }
+.fad-switch { flex: none; display: inline-flex; padding: 3px; border-radius: 10px; background: var(--fad-soft); border: 1px solid var(--fad-bd); }
+.fad-switch button { border: none; background: transparent; color: var(--fad-mu); font-size: .8em; font-weight: 600; padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; transition: all .12s; }
+.fad-switch button.is-on { background: var(--fad-bg); color: var(--fad-navy); box-shadow: 0 1px 3px rgba(16,24,40,.12); }
 
-.fad-ava { width: 36px; height: 36px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: .78em; letter-spacing: .02em; }
-.fad-ava-sm { width: 28px; height: 28px; font-size: .68em; }
-
-.fad-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 16px; }
-.fad-grid:empty { display: none; }
-.fad-card { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--fad-bg); border: 1px solid var(--fad-bd); transition: box-shadow .15s, transform .15s, border-color .15s; animation: fad-in .2s ease-out; }
-.fad-card:hover { border-color: rgba(44,93,143,.35); box-shadow: 0 6px 16px rgba(16,24,40,.08); transform: translateY(-1px); }
-@keyframes fad-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
-.fad-card-head { display: flex; align-items: center; gap: 11px; min-width: 0; padding-right: 18px; }
-.fad-who { min-width: 0; }
-.fad-name { font-weight: 650; font-size: .95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fad-meta { font-size: .76em; color: var(--fad-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fad-x { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: none; border-radius: 6px; background: transparent; color: var(--fad-mu); font-size: 1.15em; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
-.fad-card:hover .fad-x { opacity: 1; }
-.fad-x:hover { background: var(--fad-red-bg); color: var(--fad-red); }
-.fad-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Entries: shared pieces */
+.fad-items { margin-top: 14px; }
+.fad-items.is-empty { display: none; }
+.fad-item { position: relative; cursor: pointer; outline: none; }
+.fad-who { grid-area: who; min-width: 0; }
+.fad-name { font-weight: 650; font-size: .94em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fad-ids { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: .76em; color: var(--fad-mu); margin-top: 1px; }
+.fad-ids b { color: var(--fad-tx); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fad-c-dias { grid-area: dias; }
+.fad-c-per { grid-area: per; font-size: .84em; min-width: 0; }
+.fad-per-extra { font-size: .86em; color: var(--fad-mu); }
+.fad-per-extra:empty { display: none; }
+.fad-c-status { grid-area: status; min-width: 0; }
 .fad-step { display: inline-flex; align-items: center; height: 30px; border-radius: 999px; background: var(--fad-soft); border: 1px solid var(--fad-bd); }
 .fad-step button { width: 28px; height: 28px; border: none; background: transparent; border-radius: 50%; color: var(--fad-tx); font-weight: 700; cursor: pointer; }
 .fad-step button:hover:not([disabled]) { background: var(--fad-bd); }
@@ -612,17 +643,48 @@ function _fad_inject_css() {
 .fad-step > span { min-width: 52px; text-align: center; font-size: .82em; }
 .fad-step b { font-variant-numeric: tabular-nums; }
 .fad-step i { font-style: normal; color: var(--fad-mu); }
+.fad-step.is-ro { background: transparent; border-color: transparent; }
 .fad-step.is-ro button { display: none; }
-.fad-step.is-ro > span { padding: 0 12px; }
-.fad-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 62%; padding: 0 12px; border-radius: 999px; font-size: .76em; font-weight: 650; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--fad-red-bg); color: var(--fad-red); border: 1px solid var(--fad-red-bd); transition: filter .12s; }
-.fad-pill:hover { filter: brightness(.96); }
+.fad-step.is-ro > span { min-width: 0; text-align: left; }
+.fad-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 12px; border-radius: 999px; font-size: .76em; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--fad-red-bg); color: var(--fad-red); border: 1px solid var(--fad-red-bd); }
 .fad-pill.is-just { background: var(--fad-grn-bg); color: var(--fad-grn); border-color: var(--fad-grn-bd); }
 .fad-pill.is-proc { background: rgba(232,160,32,.12); color: #a86a06; border-color: rgba(232,160,32,.35); }
 .fad-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .fad-pill-nota { margin-left: 2px; opacity: .75; }
-.fad-datas { margin-top: -4px; font-size: .72em; color: var(--fad-mu); }
+.fad-x { grid-area: x; width: 26px; height: 26px; border: none; border-radius: 6px; background: transparent; color: var(--fad-mu); font-size: 1.15em; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.fad-item:hover .fad-x, .fad-item:focus-within .fad-x { opacity: 1; }
+.fad-x:hover { background: var(--fad-red-bg); color: var(--fad-red); }
 
-.fad-empty { margin-top: 16px; padding: 22px; border-radius: 12px; border: 1px dashed var(--fad-bd); text-align: center; display: flex; flex-direction: column; gap: 4px; color: var(--fad-mu); font-size: .86em; }
+/* LIST view (default) */
+.fad-view-list { border: 1px solid var(--fad-bd); border-radius: 12px; overflow: hidden; }
+.fad-view-list .fad-thead, .fad-view-list .fad-item {
+	display: grid; align-items: center; column-gap: 16px; padding: 0 14px;
+	grid-template-columns: minmax(0, 1fr) 130px 170px minmax(0, 250px) 26px;
+	grid-template-areas: "who dias per status x";
+}
+.fad-view-list .fad-thead { height: 34px; background: var(--fad-soft); border-bottom: 1px solid var(--fad-bd); font-size: .66em; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--fad-mu); }
+.fad-view-list .fad-item { min-height: 56px; padding-top: 8px; padding-bottom: 8px; transition: background .12s; }
+.fad-view-list .fad-item + .fad-item { border-top: 1px solid var(--fad-bd); }
+.fad-view-list .fad-item:hover, .fad-view-list .fad-item:focus-visible { background: var(--fad-soft); }
+.fad-view-list .fad-item:hover .fad-name { color: var(--fad-blue); }
+.fad-view-list .fad-c-status { text-align: right; }
+
+/* CARDS view */
+.fad-view-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.fad-view-cards .fad-thead { display: none; }
+.fad-view-cards .fad-item {
+	display: grid; align-items: center; gap: 10px 8px; padding: 14px;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	grid-template-areas: "who who x" "per per per" "dias status status";
+	border-radius: 12px; background: var(--fad-bg); border: 1px solid var(--fad-bd);
+	transition: box-shadow .15s, transform .15s, border-color .15s;
+}
+.fad-view-cards .fad-item:hover, .fad-view-cards .fad-item:focus-visible { border-color: rgba(44,93,143,.4); box-shadow: 0 6px 16px rgba(16,24,40,.08); transform: translateY(-1px); }
+.fad-view-cards .fad-x { align-self: start; margin: -6px -6px 0 0; }
+.fad-view-cards .fad-c-per { color: var(--fad-mu); font-size: .78em; display: flex; gap: 8px; flex-wrap: wrap; }
+.fad-view-cards .fad-c-status { justify-self: end; }
+
+.fad-empty { margin-top: 14px; padding: 22px; border-radius: 12px; border: 1px dashed var(--fad-bd); text-align: center; display: flex; flex-direction: column; gap: 4px; color: var(--fad-mu); font-size: .86em; }
 .fad-empty b { color: var(--fad-tx); font-weight: 600; }
 
 .fad-resumo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--fad-bd); }
@@ -640,9 +702,12 @@ function _fad_inject_css() {
 .fad-note { font-size: .82em; color: #8a5a06; background: rgba(232,160,32,.10); border: 1px solid rgba(232,160,32,.3); border-radius: 9px; padding: 8px 12px; }
 .fad-note a { color: inherit; text-decoration: underline; font-weight: 600; }
 
-.fad-dlg-who { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.fad-dlg-who > div { display: flex; flex-direction: column; min-width: 0; }
-.fad-dlg-who span { font-size: .8em; color: var(--fad-mu); }
+/* Detail modal */
+.fad-kvs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--fad-soft); border: 1px solid var(--fad-bd); margin-bottom: 16px; }
+.fad-kv { display: flex; flex-direction: column; min-width: 0; }
+.fad-kv span { font-size: .68em; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--fad-mu); }
+.fad-kv b { font-size: .9em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fad-seg-lbl { font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--fad-mu); margin-bottom: 6px; }
 .fad-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 6px; }
 .fad-seg button { text-align: left; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--fad-bd); background: var(--fad-bg); color: var(--fad-tx); cursor: pointer; display: flex; flex-direction: column; gap: 3px; transition: all .12s; }
 .fad-seg button span { font-size: .78em; color: var(--fad-mu); }
@@ -654,14 +719,21 @@ function _fad_inject_css() {
 .fad-seg.is-ro button:not(.is-on) { opacity: .45; }
 .fad-dlg-note { margin-top: 8px; font-size: .8em; color: #8a5a06; background: rgba(232,160,32,.10); border-radius: 8px; padding: 7px 10px; }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
 	#sigos-fad-deck { padding: 16px 13px 13px; }
 	.fad-head-side { width: 100%; justify-content: space-between; }
-	.fad-grid { grid-template-columns: 1fr; }
+	.fad-bar { flex-wrap: wrap; }
+	.fad-search { flex-basis: 100%; }
+	.fad-view-list .fad-thead { display: none; }
+	.fad-view-list .fad-item {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		grid-template-areas: "who status x" "dias per per"; row-gap: 8px;
+	}
+	.fad-view-cards { grid-template-columns: 1fr; }
 	.fad-x { opacity: 1; }
 	.fad-periodo { margin-left: 0; width: 100%; }
 	.fad-cta { width: 100%; padding: 12px; }
-	.fad-seg { grid-template-columns: 1fr; }
+	.fad-seg, .fad-kvs { grid-template-columns: 1fr; }
 }
 `;
 	const s = document.createElement("style");

@@ -118,7 +118,7 @@ def get_administrativos(data, excluir=None):
 	rows = frappe.get_all(
 		"Employee",
 		filters={"status": "Active", "custom_vigilante": ["is", "not set"]},
-		fields=["name", "employee_name", "department", "designation"],
+		fields=["name", "employee_name", "employee_number", "department", "designation"],
 		order_by="department asc, employee_name asc",
 		limit_page_length=0,
 	)

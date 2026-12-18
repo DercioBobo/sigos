@@ -391,6 +391,7 @@ function _rh360_tab_acoes(frm, w, data, $b) {
 		if (act === "falta") {
 			// The Ausencia Administrativa form pre-adds this person to a new sheet (onload).
 			frappe._fad_preadd = { name: frm.doc.name, employee_name: frm.doc.employee_name,
+				employee_number: frm.doc.employee_number,
 				department: frm.doc.department, designation: frm.doc.designation };
 			return frappe.new_doc("Ausencia Administrativa");
 		}
