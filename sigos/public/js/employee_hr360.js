@@ -388,7 +388,12 @@ function _rh360_tab_acoes(frm, w, data, $b) {
 		if (act === "emprestimo") return _rh360_novo_emprestimo(frm);
 		if (act === "remuneracao") return _rh360_novo_remuneracao(frm);
 		if (act === "reclamacao") return _rh360_novo_reclamacao(frm);
-		if (act === "falta") return frappe.new_doc("Falta Administrativa", { funcionario: frm.doc.name });
+		if (act === "falta") {
+			// The Falta Administrativa form pre-adds this person to a new sheet (onload).
+			frappe._fad_preadd = { name: frm.doc.name, employee_name: frm.doc.employee_name,
+				department: frm.doc.department, designation: frm.doc.designation };
+			return frappe.new_doc("Falta Administrativa");
+		}
 	});
 }
 

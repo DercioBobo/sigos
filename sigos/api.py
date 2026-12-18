@@ -3200,24 +3200,26 @@ def get_employee_hr360(employee):
 		faltas["mes_anterior"] = calcular_faltas_vigilante(vigilante, inicio_mes_ant, fim_mes_ant)
 		detalhe = calcular_faltas_detalhado(vigilante, add_months(today, -3), today)
 		faltas["recentes"] = list(reversed(detalhe))[:15]
-	elif frappe.db.table_exists("Falta Administrativa"):
-		# Administrativo: Falta Administrativa (1 falta per day, no turno).
+	elif frappe.db.table_exists("Falta Administrativa Linha"):
+		# Administrativo: rows of Falta Administrativa sheets (1 falta per day, no turno).
+		_fa_from = """FROM `tabFalta Administrativa Linha` l
+			JOIN `tabFalta Administrativa` p ON p.name = l.parent AND l.parenttype = 'Falta Administrativa'
+			WHERE l.funcionario = %s AND p.docstatus = 1"""
+
 		def _soma(de, ate):
-			return flt(frappe.db.sql("""
-				SELECT COALESCE(SUM(n_de_faltas), 0) FROM `tabFalta Administrativa`
-				WHERE funcionario = %s AND docstatus = 1 AND data_inicio BETWEEN %s AND %s
-			""", (employee, de, ate))[0][0])
+			return flt(frappe.db.sql(
+				f"SELECT COALESCE(SUM(l.n_de_faltas), 0) {_fa_from} AND l.data_inicio BETWEEN %s AND %s",
+				(employee, de, ate))[0][0])
 		faltas["mes_atual"] = _soma(inicio_mes, fim_mes)
 		faltas["mes_anterior"] = _soma(inicio_mes_ant, fim_mes_ant)
 		faltas["recentes"] = [
 			{"data": r.data_inicio, "turno": None, "tipo_de_ausencia": "Falta Administrativa",
-			 "n_de_faltas": r.n_de_faltas, "tipo_justificacao": "Justificada" if r.justificada else None}
-			for r in frappe.get_all(
-				"Falta Administrativa",
-				filters={"funcionario": employee, "docstatus": 1, "data_inicio": [">=", add_months(today, -3)]},
-				fields=["data_inicio", "n_de_faltas", "justificada"],
-				order_by="data_inicio desc", limit=15,
-			)
+			 "n_de_faltas": r.n_de_faltas, "tipo_justificacao": "Justificada" if r.justificada else None,
+			 "ausencia": r.parent}
+			for r in frappe.db.sql(
+				f"""SELECT l.data_inicio, l.n_de_faltas, l.justificada, l.parent {_fa_from}
+				AND l.data_inicio >= %s ORDER BY l.data_inicio DESC LIMIT 15""",
+				(employee, add_months(today, -3)), as_dict=True)
 		]
 
 	# ─── Férias (ledger-correct, per Leave Type the employee actually holds) ───

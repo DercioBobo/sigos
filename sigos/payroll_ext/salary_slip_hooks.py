@@ -618,19 +618,23 @@ def _compute_faltas(doc):
 
 
 def _faltas_admin_pendentes(doc):
-	"""Submitted Falta Administrativa of this administrativo not yet processed in a
-	submitted slip, starting up to the slip's end_date (no lower bound — a falta filed
-	after its period's slip was submitted rolls into this one, as with Ausencias).
-	A falta stamped by a slip that was later cancelled counts as pending again."""
-	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Falta Administrativa"):
+	"""Falta Administrativa Linha rows (of submitted sheets) for this administrativo not
+	yet processed in a submitted slip, starting up to the slip's end_date (no lower
+	bound — a falta filed after its period's slip was submitted rolls into this one, as
+	with Ausencias). A row stamped by a slip later cancelled counts as pending again.
+	Each returned `name` is the CHILD row name (that's what gets stamped)."""
+	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Falta Administrativa Linha"):
 		return []
 	try:
-		filtros = {"funcionario": doc.employee, "docstatus": 1, "data_inicio": ["<=", doc.end_date]}
-		filtros.update(_aprovado_filter("Falta Administrativa"))
-		faltas = frappe.get_all(
-			"Falta Administrativa", filters=filtros,
-			fields=["name", "data_inicio", "n_de_faltas", "justificada", "processado_em_folha"],
-		)
+		cond_wf = ""
+		if _aprovado_filter("Falta Administrativa"):
+			cond_wf = "AND p.workflow_state = 'Aprovado'"
+		faltas = frappe.db.sql(f"""
+			SELECT l.name, l.data_inicio, l.n_de_faltas, l.justificada, l.processado_em_folha
+			FROM `tabFalta Administrativa Linha` l
+			JOIN `tabFalta Administrativa` p ON p.name = l.parent AND l.parenttype = 'Falta Administrativa'
+			WHERE l.funcionario = %(emp)s AND p.docstatus = 1 AND l.data_inicio <= %(fim)s {cond_wf}
+		""", {"emp": doc.employee, "fim": doc.end_date}, as_dict=True)
 		return [
 			f for f in faltas
 			if not f.processado_em_folha
@@ -664,7 +668,7 @@ def _marcar_faltas_processadas(doc):
 	"""
 	if not doc.custom_vigilante and doc.end_date:
 		for f in _faltas_admin_pendentes(doc):
-			frappe.db.set_value("Falta Administrativa", f.name, "processado_em_folha", doc.name,
+			frappe.db.set_value("Falta Administrativa Linha", f.name, "processado_em_folha", doc.name,
 				update_modified=False)
 		return
 	if not doc.custom_vigilante or not doc.end_date:
@@ -722,11 +726,11 @@ def _desmarcar_faltas_processadas(doc):
 				"Tabela Ausencia", row_name, "processado_em_folha", None,
 				update_modified=False,
 			)
-		if frappe.db.table_exists("Falta Administrativa"):
+		if frappe.db.table_exists("Falta Administrativa Linha"):
 			for nome in frappe.get_all(
-				"Falta Administrativa", filters={"processado_em_folha": doc.name}, pluck="name",
+				"Falta Administrativa Linha", filters={"processado_em_folha": doc.name}, pluck="name",
 			):
-				frappe.db.set_value("Falta Administrativa", nome, "processado_em_folha", None,
+				frappe.db.set_value("Falta Administrativa Linha", nome, "processado_em_folha", None,
 					update_modified=False)
 	except Exception as e:
 		frappe.log_error(
