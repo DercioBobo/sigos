@@ -565,6 +565,215 @@ def remover_participacao(posto, participacao):
 	return {"removido": True}
 
 
+# ─── Ocorrência (incident report from the posto) ──────────────────────────────
+# Ocorrencia is NOT submittable: it's live (estado "Aberta") the moment it's
+# inserted and shows on the Painel Operacional right away. The SMV role can only
+# CREATE (plus read/delete its own) — no write, so the lifecycle (Investigar,
+# Resolver, Fechar, Reabrir) stays with CCO in SIGOS. Delegação is always derived
+# from the posto; involved guards may be from other postos of the same delegação
+# (same scoping as the Desk form's picker, ocorrencia.js _filtros).
+
+_FOTO_MAX_BYTES = 5 * 1024 * 1024
+_FOTO_EXTENSOES = (".jpg", ".jpeg", ".png", ".webp", ".heic")
+
+
+def _opcoes_select(doctype, fieldname):
+	opcoes = frappe.get_meta(doctype).get_field(fieldname).options or ""
+	return [o for o in opcoes.split("\n") if o]
+
+
+def _normalizar_hora(hora):
+	"""'14h30' / '14.30' / '9:5' / '14:30:00' → 'HH:MM:00'; None if blank."""
+	import re
+	if not (hora or "").strip():
+		return None
+	m = re.match(r"^\s*(\d{1,2})\s*[hH:.]\s*(\d{1,2})", hora)
+	if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+		frappe.throw(_("Hora inválida: {0} (use HH:MM).").format(hora))
+	return f"{int(m.group(1)):02d}:{int(m.group(2)):02d}:00"
+
+
+def _anexar_foto(doc, foto_base64, foto_nome):
+	"""Decode a base64 image (a data: URL prefix is accepted) and attach it as
+	the ocorrência's `foto` (private file)."""
+	import base64
+	import binascii
+	nome = (foto_nome or "").strip() or f"{doc.name}.jpg"
+	if not nome.lower().endswith(_FOTO_EXTENSOES):
+		frappe.throw(_("Formato de foto não suportado: {0} (use {1}).").format(nome, ", ".join(_FOTO_EXTENSOES)))
+	dados = foto_base64.split(",", 1)[1] if foto_base64.startswith("data:") else foto_base64
+	try:
+		conteudo = base64.b64decode(dados, validate=True)
+	except (binascii.Error, ValueError):
+		frappe.throw(_("'foto_base64' não é base64 válido."))
+	if len(conteudo) > _FOTO_MAX_BYTES:
+		frappe.throw(_("A foto excede {0} MB.").format(_FOTO_MAX_BYTES // (1024 * 1024)))
+	ficheiro = frappe.get_doc({
+		"doctype": "File",
+		"file_name": nome,
+		"attached_to_doctype": doc.doctype,
+		"attached_to_name": doc.name,
+		"attached_to_field": "foto",
+		"is_private": 1,
+		"content": conteudo,
+	})
+	ficheiro.insert(ignore_permissions=True)  # the ocorrência itself was already permission-checked
+	doc.db_set("foto", ficheiro.file_url)
+	return ficheiro.file_url
+
+
+@frappe.whitelist()
+def get_opcoes_ocorrencia():
+	"""Option lists read live from the Ocorrencia doctype — never hardcode them."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	return {
+		"tipo": _opcoes_select("Ocorrencia", "tipo"),
+		"gravidade": _opcoes_select("Ocorrencia", "gravidade"),
+		"estado": _opcoes_select("Ocorrencia", "estado"),
+	}
+
+
+@frappe.whitelist()
+def criar_ocorrencia(
+	posto, assunto, tipo, descricao,
+	data=None, hora=None, gravidade=None, vigilantes=None, accao_tomada=None,
+	foto_base64=None, foto_nome=None, referencia_externa=None,
+):
+	"""Register one incident at `posto`. Live immediately (estado "Aberta").
+
+	Mandatory: posto, assunto, tipo, descricao. Everything else is optional.
+
+	Idempotent by `referencia_externa` (SMV's own id for the incident): a retry
+	with the same value returns the ocorrência already created."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	info_posto = _get_posto_activo(posto)
+
+	referencia_externa = (referencia_externa or "").strip() or None
+	if referencia_externa:
+		existente = frappe.db.get_value(
+			"Ocorrencia", {"referencia_externa": referencia_externa}, ["name", "estado", "foto"], as_dict=True,
+		)
+		if existente:
+			foto = existente.foto
+			if not foto and foto_base64:
+				# first attempt saved the incident but the photo upload didn't make it
+				foto = _anexar_foto(frappe.get_doc("Ocorrencia", existente.name), foto_base64, foto_nome)
+			return {"ocorrencia": existente.name, "estado": existente.estado,
+				"foto": foto, "ja_existia": True}
+
+	from frappe.utils import getdate
+	data = data or nowdate()
+	if getdate(data) > getdate(nowdate()):
+		frappe.throw(_("A Data da ocorrência não pode ser no futuro."))
+
+	assunto = (assunto or "").strip()
+	descricao = (descricao or "").strip()
+	if not assunto:
+		frappe.throw(_("Parâmetro 'assunto' em falta."))
+	if not descricao:
+		frappe.throw(_("Parâmetro 'descricao' em falta."))
+
+	tipos = _opcoes_select("Ocorrencia", "tipo")
+	if tipo not in tipos:
+		frappe.throw(_("Tipo de ocorrência inválido: {0}. Opções: {1}").format(tipo, ", ".join(tipos)))
+	gravidades = _opcoes_select("Ocorrencia", "gravidade")
+	gravidade = gravidade or "Média"
+	if gravidade not in gravidades:
+		frappe.throw(_("Gravidade inválida: {0}. Opções: {1}").format(gravidade, ", ".join(gravidades)))
+
+	linhas = []
+	for v in dict.fromkeys(
+		(v.get("vigilante") if isinstance(v, dict) else v) for v in _lista(vigilantes)
+	):
+		if not v:
+			continue
+		vi = frappe.db.get_value("Vigilante", v, ["status", "delegacao"], as_dict=True)
+		if not vi:
+			frappe.throw(_("Vigilante <b>{0}</b> não existe.").format(v), frappe.DoesNotExistError)
+		if vi.status == "Demitido":
+			frappe.throw(_("O vigilante <b>{0}</b> está demitido.").format(v))
+		if vi.delegacao != info_posto.delegacao:
+			frappe.throw(_("O vigilante <b>{0}</b> não pertence à delegação do posto <b>{1}</b>.").format(v, posto))
+		linhas.append({"vigilante": v})
+
+	if foto_base64 and not isinstance(foto_base64, str):
+		frappe.throw(_("'foto_base64' tem de ser texto base64."))
+
+	doc = frappe.get_doc({
+		"doctype": "Ocorrencia",
+		"naming_series": "OC-.YY.-.##",
+		"assunto": assunto,
+		"estado": "Aberta",
+		"data": data,
+		"hora": _normalizar_hora(hora),
+		"delegacao": info_posto.delegacao,
+		"posto": posto,
+		"tipo": tipo,
+		"gravidade": gravidade,
+		"vigilantes_envolvidos": linhas,
+		"descricao": descricao,
+		"accao_tomada": (accao_tomada or "").strip() or None,
+		"referencia_externa": referencia_externa,
+	})
+	doc.insert()
+
+	foto = _anexar_foto(doc, foto_base64, foto_nome) if foto_base64 else None
+	return {"ocorrencia": doc.name, "estado": doc.estado, "foto": foto, "ja_existia": False}
+
+
+@frappe.whitelist()
+def get_ocorrencias(posto, desde=None, ate=None):
+	"""Ocorrências of this posto (by anyone), newest first, with how CCO is
+	handling them (estado / acção tomada / resolução)."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+	filtros = {"posto": posto}
+	if desde and ate:
+		filtros["data"] = ["between", [desde, ate]]
+	elif desde:
+		filtros["data"] = [">=", desde]
+	elif ate:
+		filtros["data"] = ["<=", ate]
+	rows = frappe.get_all(
+		"Ocorrencia",
+		filters=filtros,
+		fields=[
+			"name as ocorrencia", "assunto", "data", "hora", "tipo", "gravidade", "estado",
+			"accao_tomada", "resolvido_por", "data_resolucao", "referencia_externa",
+		],
+		order_by="data desc, creation desc",
+		limit_page_length=500,
+	)
+	for r in rows:
+		if r.hora is not None:
+			r.hora = str(r.hora)[:5]
+	return rows
+
+
+@frappe.whitelist()
+def remover_ocorrencia(posto, ocorrencia):
+	"""Delete an ocorrência registered in error — only from its own posto, only
+	while still "Aberta" (CCO hasn't started on it) and only one the SMV
+	integration itself created."""
+	frappe.only_for((PAPEL_SMV, "System Manager"))
+	_get_posto_activo(posto)
+	info = frappe.db.get_value("Ocorrencia", ocorrencia, ["posto", "estado", "owner"], as_dict=True)
+	if not info:
+		frappe.throw(_("Ocorrência <b>{0}</b> não existe.").format(ocorrencia), frappe.DoesNotExistError)
+	if info.posto != posto:
+		frappe.throw(_("Esta ocorrência não pertence ao posto <b>{0}</b>.").format(posto), frappe.PermissionError)
+	if info.estado != "Aberta":
+		frappe.throw(
+			_("A ocorrência <b>{0}</b> já está em <b>{1}</b> — só o CCO a pode alterar no SIGOS.")
+			.format(ocorrencia, info.estado),
+			title=_("Ocorrência Em Tratamento"),
+		)
+	if info.owner != SMV_USER and frappe.session.user != "Administrator" and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Esta ocorrência não foi criada pela integração SMV."), frappe.PermissionError)
+	frappe.delete_doc("Ocorrencia", ocorrencia)
+	return {"removido": True}
+
+
 # ─── One-time setup (run by a System Manager, not part of the SMV contract) ───
 
 @frappe.whitelist()

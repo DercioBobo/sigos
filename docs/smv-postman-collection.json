@@ -238,6 +238,86 @@
           "path": ["api", "method", "sigos.mobile_api.remover_participacao"]
         }
       }
+    },
+    {
+      "name": "15. get_opcoes_ocorrencia",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "inherit" },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.get_opcoes_ocorrencia",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.get_opcoes_ocorrencia"]
+        }
+      }
+    },
+    {
+      "name": "16. criar_ocorrencia (mínimo)",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"assunto\": \"Tentativa de intrusão no portão norte\",\n  \"tipo\": \"Intrusão\",\n  \"descricao\": \"Descrição detalhada do que aconteceu.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.criar_ocorrencia",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.criar_ocorrencia"]
+        }
+      }
+    },
+    {
+      "name": "17. criar_ocorrencia (completo, com foto)",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"assunto\": \"Tentativa de intrusão no portão norte\",\n  \"tipo\": \"Intrusão\",\n  \"gravidade\": \"Alta\",\n  \"data\": \"2026-12-18\",\n  \"hora\": \"02:40\",\n  \"descricao\": \"Dois indivíduos tentaram forçar o cadeado do portão norte; fugiram ao ser avistados.\",\n  \"vigilantes\": [\"{{vigilante}}\"],\n  \"accao_tomada\": \"Alerta dado ao supervisor; cadeado substituído.\",\n  \"foto_base64\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\",\n  \"foto_nome\": \"portao-norte.png\",\n  \"referencia_externa\": \"smv-inc-55120\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.criar_ocorrencia",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.criar_ocorrencia"]
+        }
+      }
+    },
+    {
+      "name": "18. get_ocorrencias",
+      "request": {
+        "method": "GET",
+        "auth": { "type": "inherit" },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.get_ocorrencias?posto={{posto}}",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.get_ocorrencias"],
+          "query": [
+            { "key": "posto", "value": "{{posto}}" },
+            { "key": "desde", "value": "", "disabled": true, "description": "YYYY-MM-DD, opcional" },
+            { "key": "ate", "value": "", "disabled": true, "description": "YYYY-MM-DD, opcional" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "19. remover_ocorrencia",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "inherit" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"posto\": \"{{posto}}\",\n  \"ocorrencia\": \"OC-26-14\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/method/sigos.mobile_api.remover_ocorrencia",
+          "host": ["{{base_url}}"],
+          "path": ["api", "method", "sigos.mobile_api.remover_ocorrencia"]
+        }
+      }
     }
   ]
 }

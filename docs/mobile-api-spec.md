@@ -1,7 +1,7 @@
 # SIGOS ↔ SMV Integration API — contract for the SMV developer
 
 Status: **implemented** — `sigos/mobile_api.py`, role `SMV Integration`
-(write-not-submit on Ausencias and Participacao). See §0 for the one-time setup a System
+(write-not-submit on Ausencias and Participacao; create-only on Ocorrencia). See §0 for the one-time setup a System
 Manager runs to issue credentials.
 
 ## 1. Architecture — who talks to whom
@@ -311,6 +311,85 @@ Delete a participação filed in error — only while still `Rascunho`, only one
 from that `posto`, only one the integration itself created.
 ```json
 { "posto": "PT-MPT-01", "participacao": "PART-26-07" }
+```
+
+## 4c. Ocorrência (incident report from the posto)
+
+Unlike Ausências/Participação, an Ocorrência has **no draft stage** — it's live
+the moment it's created (`estado: "Aberta"`) and appears on CCO's Painel
+Operacional immediately. The integration role can only **create** (and
+read/delete its own while still `Aberta`); the lifecycle — Em Investigação,
+Resolvida, Fechada, Reaberta — is CCO's, done in SIGOS. The app follows it via
+`get_ocorrencias`.
+
+### `GET mobile_api.get_opcoes_ocorrencia`
+```json
+{
+  "tipo": ["Intrusão", "Roubo ou Furto", "Agressão", "Vandalismo ou Dano", "Falha de Equipamento",
+           "Reclamação de Cliente", "Ausência de Vigilante", "Emergência Médica", "Incêndio", "Outro"],
+  "gravidade": ["Baixa", "Média", "Alta", "Crítica"],
+  "estado": ["Aberta", "Em Investigação", "Resolvida", "Fechada"]
+}
+```
+Read live from the SIGOS doctype — don't hardcode.
+
+### `POST mobile_api.criar_ocorrencia`
+
+| Field | Mandatory | Notes |
+|---|---|---|
+| `posto` | **yes** | Where it happened. Delegação is derived from it. |
+| `assunto` | **yes** | Short title, e.g. "Tentativa de intrusão no portão norte". |
+| `tipo` | **yes** | One of `get_opcoes_ocorrencia.tipo`. |
+| `descricao` | **yes** | Detailed description. |
+| `data` | no | `YYYY-MM-DD`. Defaults to today. Not in the future. |
+| `hora` | no | `HH:MM` (also accepts `14h30`, `14.30`). |
+| `gravidade` | no | One of `get_opcoes_ocorrencia.gravidade`. Defaults to `Média`. |
+| `vigilantes` | no | Guards on duty / involved: list of Vigilante ids (or `{ "vigilante": "VIG-..." }`). Can be from **other postos** of the same delegação (use `get_vigilantes_posto` for this posto's own); not Demitido. |
+| `accao_tomada` | no | What the posto already did on the spot. |
+| `foto_base64` | no | One photo, base64 (a `data:image/...;base64,` prefix is fine). Max 5 MB; jpg/jpeg/png/webp/heic. Stored as a private file. |
+| `foto_nome` | no | File name for the photo, e.g. `portao.jpg` — its extension decides the type. Defaults to `<ocorrencia>.jpg`. |
+| `referencia_externa` | no (recommended) | SMV's own id for the incident. Makes the call **idempotent**: a retry with the same value returns the existing ocorrência (and attaches the photo if the first attempt's photo didn't make it). |
+
+```json
+{
+  "posto": "PT-MPT-01",
+  "assunto": "Tentativa de intrusão no portão norte",
+  "tipo": "Intrusão",
+  "gravidade": "Alta",
+  "data": "2026-12-18",
+  "hora": "02:40",
+  "descricao": "Dois indivíduos tentaram forçar o cadeado do portão norte; fugiram ao ser avistados.",
+  "vigilantes": ["VIG-00123"],
+  "accao_tomada": "Alerta dado ao supervisor; cadeado substituído.",
+  "foto_base64": "data:image/jpeg;base64,/9j/4AAQSkZJRg...",
+  "foto_nome": "portao-norte.jpg",
+  "referencia_externa": "smv-inc-55120"
+}
+```
+Response:
+```json
+{ "ocorrencia": "OC-26-14", "estado": "Aberta", "foto": "/private/files/portao-norte.jpg", "ja_existia": false }
+```
+
+### `GET mobile_api.get_ocorrencias?posto=<posto>&desde=YYYY-MM-DD&ate=YYYY-MM-DD` (`desde`/`ate` optional)
+The posto's ocorrências, newest first (max 500), with CCO's follow-up:
+```json
+[
+  {
+    "ocorrencia": "OC-26-14", "assunto": "Tentativa de intrusão no portão norte",
+    "data": "2026-12-18", "hora": "02:40", "tipo": "Intrusão", "gravidade": "Alta",
+    "estado": "Resolvida", "accao_tomada": "Cadeado substituído; reforço de ronda.",
+    "resolvido_por": "Supervisor Zona Sul", "data_resolucao": "2026-12-18",
+    "referencia_externa": "smv-inc-55120"
+  }
+]
+```
+
+### `POST mobile_api.remover_ocorrencia`
+Delete an ocorrência registered in error — only from that `posto`, only while
+`estado` is still `Aberta`, only one the integration itself created.
+```json
+{ "posto": "PT-MPT-01", "ocorrencia": "OC-26-14" }
 ```
 
 ## 5. What NOT to do
