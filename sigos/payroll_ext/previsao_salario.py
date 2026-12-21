@@ -41,15 +41,27 @@ def get_previsao_salario(employee):
 	from sigos.administrativos import PAPEIS_TAB_SALARIO
 
 	frappe.only_for(PAPEIS_TAB_SALARIO)
+	inicio, fim = periodo_actual()
+	res = prever(employee, inicio, fim)
+	res["ultima"] = _ultima_folha(employee, excluir=res["processada"].name if res["processada"] else None)
+	return res
+
+
+def prever(employee, inicio, fim, ajustes=None, usar_slip=None):
+	"""One employee's slip for a period: the submitted one if there is one ("processada"),
+	else a simulation ("previsao"), else "aviso" says why not. Nothing is ever saved.
+
+	ajustes = what-if values (sigos.payroll_ext.simulacao). usar_slip(doc) is called with
+	the simulated Salary Slip before everything is rolled back (e.g. to print it)."""
 	emp = frappe.db.get_value(
 		"Employee", employee, ["name", "custom_vigilante", "custom_categoria", "company"], as_dict=True
 	)
 	if not emp:
 		frappe.throw(_("Funcionário {0} não encontrado.").format(employee))
 
-	inicio, fim = periodo_actual()
 	res = {
 		"periodo": {"inicio": inicio, "fim": fim},
+		"estado": None,
 		"previsao": None,
 		"processada": None,
 		"ultima": None,
@@ -62,9 +74,8 @@ def get_previsao_salario(employee):
 		pluck="name", order_by="start_date desc", limit=1,
 	)
 	if processada:
+		res["estado"] = "Processada"
 		res["processada"] = _resumo_folha(processada[0])
-	res["ultima"] = _ultima_folha(employee, excluir=processada[0] if processada else None)
-	if processada:
 		return res
 
 	ssa = frappe.get_all(
@@ -74,28 +85,54 @@ def get_previsao_salario(employee):
 		order_by="from_date desc", limit=1,
 	)
 	if not ssa:
+		res["estado"] = "Sem Estrutura"
 		res["aviso"] = _("Sem Estrutura Salarial atribuída para este período — defina o salário primeiro.")
 		return res
 
 	if emp.custom_vigilante:
 		from sigos.abandono import vigilantes_congelados
 		if vigilantes_congelados([employee]).get(employee):
+			res["estado"] = "Congelado"
 			res["aviso"] = _("Salário <b>congelado</b> (Abandono de Posto) — não é processado enquanto não for descongelado no Vigilante.")
 			return res
 
+	erro = None
 	frappe.db.savepoint("sigos_previsao_salario")
 	try:
-		res["previsao"] = _simular(emp, ssa[0], inicio, fim)
+		if ajustes and ajustes.get("base") is not None:
+			_aplicar_base(emp.name, ssa[0], ajustes["base"])
+		doc, origens = _montar_slip(emp, ssa[0], inicio, fim, ajustes)
+		res["previsao"] = _resumo_simulacao(doc, origens, ssa[0])
+		if usar_slip:
+			usar_slip(doc)
+		res["estado"] = "OK"
 	except Exception as e:
-		frappe.log_error(frappe.get_traceback(), "SIGOS Previsão de Salário")
-		res["aviso"] = _("Não foi possível calcular a previsão: {0}").format(frappe.utils.escape_html(str(e)))
+		erro = frappe.get_traceback()
+		res["estado"], res["previsao"] = "Erro", None
+		res["aviso"] = _("Não foi possível calcular a previsão: {0}").format(
+			frappe.utils.escape_html(frappe.utils.strip_html(str(e))))
 	finally:
 		frappe.db.rollback(save_point="sigos_previsao_salario")
 		frappe.local.message_log = []  # step msgprints are not for this screen
+	if erro:  # after the rollback, or the log entry would be undone with it
+		frappe.log_error(title="SIGOS Previsão de Salário", message=erro)
 	return res
 
 
-def _simular(emp, ssa, inicio, fim):
+def _aplicar_base(employee, ssa, base):
+	"""What-if base salary: written to the employee's SSAs INSIDE the savepoint, so the
+	structure's formulas and every SIGOS step (faltas, dobras…) read it, then undone."""
+	frappe.db.sql(
+		"UPDATE `tabSalary Structure Assignment` SET base = %s WHERE employee = %s AND docstatus = 1",
+		(flt(base), employee),
+	)
+	ssa.base = flt(base)
+
+
+def _montar_slip(emp, ssa, inicio, fim, ajustes=None):
+	"""(Salary Slip in memory, {id(row): (origem, variavel)}). ajustes: `faltas` replaces the
+	unjustified faltas; `subsidio` {componente, valor} is one more earning."""
+	ajustes = ajustes or {}
 	from hrms.payroll.doctype.salary_structure.salary_structure import make_salary_slip
 	from sigos.payroll_ext import salary_slip_hooks as h
 
@@ -121,6 +158,9 @@ def _simular(emp, ssa, inicio, fim):
 			continue
 		antes = {id(r): flt(r.amount) for t in ("earnings", "deductions") for r in doc.get(t)}
 		passo(doc)
+		if passo is h._compute_faltas_nao_justificadas and ajustes.get("faltas") is not None:
+			doc.custom_faltas_nao_justificadas = flt(ajustes["faltas"])
+			doc.custom_faltas_no_mes = flt(ajustes["faltas"]) + flt(doc.custom_faltas_justificadas)
 		if not origem:
 			continue
 		for t in ("earnings", "deductions"):
@@ -128,8 +168,17 @@ def _simular(emp, ssa, inicio, fim):
 				if id(r) not in antes or antes[id(r)] != flt(r.amount):
 					origens[id(r)] = (origem, variavel)
 
-	doc.calculate_net_pay()  # same recalculation a real save runs after before_validate
+	subsidio = ajustes.get("subsidio")
+	if subsidio:
+		linha = doc.append("earnings", {
+			"salary_component": subsidio["componente"], "amount": flt(subsidio["valor"])})
+		origens[id(linha)] = ("E se…?", False)
 
+	doc.calculate_net_pay()  # same recalculation a real save runs after before_validate
+	return doc, origens
+
+
+def _resumo_simulacao(doc, origens, ssa):
 	estrutura = frappe.get_cached_doc("Salary Structure", ssa.salary_structure)
 	da_estrutura = {r.salary_component for t in ("earnings", "deductions") for r in estrutura.get(t)}
 

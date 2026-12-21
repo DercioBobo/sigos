@@ -94,6 +94,10 @@ function _previsao_load(frm, w) {
 	frappe.xcall("sigos.payroll_ext.previsao_salario.get_previsao_salario", { employee: frm.doc.name })
 		.then((r) => {
 			w.html(_previsao_html(r || {}));
+			w.find("[data-prev-simular]").on("click", () => {
+				frappe.route_options = { funcionario: frm.doc.name };
+				frappe.set_route("simulacao-de-salarios");
+			});
 			w.find("[data-prev-refresh]").on("click", () => _previsao_load(frm, w));
 		})
 		.catch(() => w.html(`<div class="sigos-prev"><div class="prev-msg">${__("Não foi possível carregar.")}</div></div>`));
@@ -129,7 +133,8 @@ function _previsao_html(r) {
 			<div class="prev-net"><span>${__("Líquido a receber")}</span><b>${fmt(d.liquido)}</b></div>
 		</div>`;
 
-	const btn = `<button type="button" class="btn btn-xs btn-default" data-prev-refresh>${__("Actualizar")}</button>`;
+	const btn = `<div><button type="button" class="btn btn-xs btn-default" data-prev-simular>${__("Simular / Imprimir")}</button>
+		<button type="button" class="btn btn-xs btn-default" data-prev-refresh>${__("Actualizar")}</button></div>`;
 	let html = "";
 
 	if (r.processada) {

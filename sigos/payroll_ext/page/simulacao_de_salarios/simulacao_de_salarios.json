@@ -1,0 +1,24 @@
+{
+ "content": null,
+ "doctype": "Page",
+ "module": "Payroll Ext",
+ "name": "simulacao-de-salarios",
+ "page_name": "simulacao-de-salarios",
+ "standard": "Yes",
+ "system_page": 0,
+ "title": "Simulação de Salários",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "SIGOS Manager"
+  },
+  {
+   "role": "Aprovador RH"
+  },
+  {
+   "role": "RH Normal"
+  }
+ ]
+}
