@@ -369,6 +369,8 @@ function _render_results(frm, w, filtro) {
 	if (!frm.doc.data || !frm.doc.periodo || !frm.doc.grupo_delegados) {
 		const hint = frm.doc.tipo_de_registo === "Falta de Reserva"
 			? __("Defina Data, Período e Grupo De Delegados para carregar os vigilantes em Reserva.")
+			: _registo_rh(frm)
+			? __("Defina Data e Grupo De Delegados para carregar os vigilantes.")
 			: __("Defina Data, Período e Grupo De Delegados para carregar a escala.");
 		$res.html(`<div class="ausb-res-hint">${hint}</div>`);
 		return;
@@ -380,7 +382,7 @@ function _render_results(frm, w, filtro) {
 			const msg = frm.doc.tipo_de_registo === "Falta de Reserva"
 				? __("Sem vigilantes em Reserva neste grupo.")
 				: _registo_rh(frm)
-				? __("Ninguém com faltas marcadas pelo RH trabalha nesta data, neste grupo. Confirme a Categoria e a escala.")
+				? __("Ninguém com faltas marcadas pelo RH neste grupo. Confirme a Categoria e a Delegação.")
 				: __("Sem escala para esta data/período.");
 			$res.html(`<div class="ausb-res-hint">${msg}</div>`);
 			return;
@@ -407,7 +409,8 @@ function _render_results(frm, w, filtro) {
 			visiveis += items.length;
 
 			const ausentes = todos.filter(v => ja.has(v.vigilante) || v.ja_registado_em).length;
-			const rotulo = frm.doc.tipo_de_registo === "Falta de Reserva" ? __("em reserva") : __("escalados");
+			const rotulo = frm.doc.tipo_de_registo === "Falta de Reserva" ? __("em reserva")
+				: _registo_rh(frm) ? __("vigilante(s)") : __("escalados");
 			const resumo = ausentes
 				? `${todos.length} ${rotulo} · ${ausentes} ${__("ausente(s)")}`
 				: `${todos.length} ${rotulo}`;

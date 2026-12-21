@@ -898,12 +898,11 @@ def get_vigilantes_reserva(grupo_delegados=None, excluir_doc=None, data=None, pe
 def get_vigilantes_faltas_rh(data, periodo=None, grupo_delegados=None, excluir_doc=None):
 	"""
 	Roster for the RH record type "Falta Administrativa": guards whose Categoria has
-	faltas_pelo_rh, who work on `data` (or are in Reserva, with no escala). Not filtered
-	by `periodo` — these are daytime staff and a Tarde turno has no sheet período of its
-	own. Annotated like the other rosters.
+	faltas_pelo_rh, Activo or in Reserva. They have no escala, so every one is listed on
+	any `data` and RH decides who was absent. Annotated like the other rosters.
 	"""
 	frappe.only_for(PAPEIS_SALARIO)
-	params = {"data": data}
+	params = {}
 	extra = ""
 	if grupo_delegados:
 		delegacoes = frappe.get_all(
@@ -913,33 +912,38 @@ def get_vigilantes_faltas_rh(data, periodo=None, grupo_delegados=None, excluir_d
 			params["delegacoes"] = tuple(delegacoes)
 			extra = "AND v.delegacao IN %(delegacoes)s"
 
-	linhas = frappe.db.sql(
+	rows = frappe.db.sql(
 		f"""
 		SELECT v.name AS vigilante, v.nome_completo, v.mecanografico, v.delegacao, v.categoria,
-		       esc.posto, esc.turno, esc.regime, esc.periodo,
-		       COALESCE(esc.n_de_faltas, 1) AS n_de_faltas
+		       v.posto_de_vigilancia AS posto, v.regime_do_vigilante AS regime
 		FROM `tabVigilante` v
 		JOIN `tabCategoria Vigilante` cv ON cv.name = v.categoria AND cv.faltas_pelo_rh = 1
-		LEFT JOIN (
-			SELECT te.vigilante, te.posto, te.turno, te.regime,
-			       COALESCE(NULLIF(te.periodo, ''), t.periodo) AS periodo, rti.n_de_faltas
-			FROM `tabTabela De Escala De Vigilante` te
-			JOIN `tabEscala Do Vigilante` e ON e.name = te.parent AND e.estado = 'Activo'
-			JOIN `tabTurno` t ON t.name = te.turno AND IFNULL(t.e_folga, 0) = 0
-			LEFT JOIN `tabRegime Turno Item` rti ON rti.parent = te.regime AND rti.turno = te.turno
-			WHERE te.data = %(data)s
-		) esc ON esc.vigilante = v.name
-		WHERE (esc.vigilante IS NOT NULL OR v.status = 'Reserva')
+		WHERE v.status IN ('Activo', 'Reserva')
 		{extra}
 		ORDER BY v.delegacao, v.nome_completo
 		""",
 		params,
 		as_dict=True,
 	)
-	rows = list({r.vigilante: r for r in linhas}.values())  # one per guard
+	from sigos.utils import get_regime_turno_sequence
+	for r in rows:
+		# A regime with a single working turno (TDU) says which one was missed, and so its
+		# weight; with several there is no way to know, and the day counts 1 falta.
+		turnos = [t for t in get_regime_turno_sequence(r.regime) if not t.get("e_folga")] if r.regime else []
+		unico = turnos[0] if len(turnos) == 1 else {}
+		r.turno, r.periodo = unico.get("turno"), unico.get("periodo")
+		r.n_de_faltas = unico.get("n_de_faltas") or 1
 	_marcar_ja_registados(rows, data, periodo, excluir_doc)
 	_marcar_licencas(rows, data)
 	return rows
+
+
+@frappe.whitelist()
+def get_categorias_sem_escala():
+	"""Categorias whose guards have no escala (not every role can read Categoria Vigilante)."""
+	frappe.only_for(PAPEIS_INTERNOS + ("RH Normal",))
+	from sigos.utils import categorias_sem_escala
+	return sorted(categorias_sem_escala())
 
 
 @frappe.whitelist()
@@ -1395,6 +1399,8 @@ def get_vigilante_dash(vigilante):
 		as_dict=True,
 	)
 	out["hoje"] = turno[0] if turno else None
+	from sigos.utils import categorias_sem_escala
+	out["sem_escala"] = frappe.db.get_value("Vigilante", vigilante, "categoria") in categorias_sem_escala()
 
 	out["cobertura_coberto"] = frappe.db.get_value(
 		"Cobertura De Posto",

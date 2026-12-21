@@ -86,6 +86,7 @@ A Posto's **ID is the codename you type** (e.g. `BC-59`, `H10`) — `autoname: "
 
 ### Payroll
 Salary-Slip-driven (`payroll_ext/salary_slip_hooks.py`).
+- **Categorias with `faltas_pelo_rh` (ADC, Secretária…) have a posto but never an escala.** Enforced in `EscalaDoVigilante._retirar_faltas_pelo_rh` on every save; RH registers their faltas in Ausencias (`Falta Administrativa`), whose roster is by Categoria, not by escala.
 - **Escala is purely operational — payroll never reads it.** Faltas come exclusively from **Ausencias** (sum of `n_de_faltas`).
 - `custom_dias_de_trabalho` is the monthly divisor (days in the period, not from escala).
 - Faltas deduction is computed in Python, so the **"Faltas" Salary Component must NOT be formula-based** in ERPNext.

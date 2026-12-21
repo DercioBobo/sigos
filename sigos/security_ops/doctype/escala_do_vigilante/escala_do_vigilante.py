@@ -38,6 +38,7 @@ class EscalaDoVigilante(Document):
 
 	def validate(self):
 		self._bloquear_mudanca_de_identidade()
+		self._retirar_faltas_pelo_rh()
 		self._validar_um_por_posto()
 		self._validar_um_por_delegacao()
 		self._aplicar_calendario()   # calendar regimes; else the old per-escala team sync
@@ -49,6 +50,32 @@ class EscalaDoVigilante(Document):
 
 	def on_update(self):
 		self._registar_mudancas_de_equipa()
+
+	def _retirar_faltas_pelo_rh(self):
+		"""Guards of a Categoria with faltas_pelo_rh have no escala. Every path saves
+		through here (migration, sync, manual row, daily roll), so none can add one.
+		Past days stay as history; future ones go, even if the escala is archived next."""
+		from sigos.utils import categorias_sem_escala
+		nomes = [g.vigilante for g in self.tab_vigilante_do_posto or [] if g.vigilante]
+		categorias = categorias_sem_escala() if nomes else None
+		if not categorias:
+			return
+		fora = {v.name: v.nome_completo or v.name for v in frappe.get_all(
+			"Vigilante", filters={"name": ["in", nomes], "categoria": ["in", list(categorias)]},
+			fields=["name", "nome_completo"])}
+		if not fora:
+			return
+		hoje = getdate(nowdate())
+		self.set("tab_vigilante_do_posto", [
+			g for g in self.tab_vigilante_do_posto if g.vigilante not in fora])
+		self.set("tabela_de_escala", [
+			r for r in self.tabela_de_escala or []
+			if r.vigilante not in fora or getdate(r.data) < hoje])
+		frappe.msgprint(
+			_("Sem escala, porque as faltas são marcadas pelo RH: <b>{0}</b>.").format(
+				", ".join(sorted(fora.values()))),
+			indicator="orange", alert=True,
+		)
 
 	# ─── Calendário de Equipas (sigos.calendario_equipas) ───────────────────────
 
@@ -534,6 +561,28 @@ def get_escalas_com_vigilante(vigilante: str) -> list:
 # Troca De Regime, Atribuir Vigilantes and manual edits all migrate the escala the
 # same correct way. The escala doesn't care WHY the guard moved, only the pair.
 
+def retirar_faltas_pelo_rh_das_escalas(categoria=None):
+	"""Re-save every live escala still listing guards that must have none (see
+	EscalaDoVigilante._retirar_faltas_pelo_rh). Returns the escalas that failed."""
+	from sigos.utils import categorias_sem_escala
+	categorias = [categoria] if categoria else list(categorias_sem_escala())
+	if not categorias:
+		return []
+	falhas = []
+	for nome in frappe.db.sql("""
+		SELECT DISTINCT e.name FROM `tabEscala Do Vigilante` e
+		JOIN `tabTab Vigilante Do Posto` t ON t.parent = e.name AND t.parenttype = 'Escala Do Vigilante'
+		JOIN `tabVigilante` v ON v.name = t.vigilante
+		WHERE e.estado != 'Arquivado' AND v.categoria IN %(c)s
+	""", {"c": tuple(categorias)}, pluck=True):
+		try:
+			frappe.get_doc("Escala Do Vigilante", nome).save(ignore_permissions=True)
+		except frappe.ValidationError as e:
+			frappe.log_error(f"Retirar faltas pelo RH da escala {nome}: {e}", "SIGOS Escala")
+			falhas.append(nome)
+	return falhas
+
+
 def _escala_do_par(posto, regime):
 	"""Active/Rascunho escala for a (posto, regime) pair, or None."""
 	if not (posto and regime):
@@ -817,7 +866,11 @@ def deployar_cobridor(vigilante_cobridor, cobertura, posto, regime, turno_inicia
 	double-count this guard against the real posto headcount — until Cobertura De
 	Posto.efectivar() clears it, at which point they become a real headcount).
 	"""
+	from sigos.utils import categorias_sem_escala
 	sub = frappe.get_doc("Vigilante", vigilante_cobridor)
+	if sub.categoria in categorias_sem_escala():
+		frappe.throw(_("<b>{0}</b> ({1}) não entra em escalas, por isso não pode ser Cobridor.").format(
+			sub.nome_completo or sub.name, sub.categoria))
 	sub.posto_de_vigilancia = posto
 	if sub.regime_do_vigilante != regime:
 		sub.regime_do_vigilante = regime

@@ -227,7 +227,22 @@ def _dias_de_trabalho(vigilante, de, ate):
 		if r.turno and r.turno in folgas[r.regime]:
 			continue
 		dias.add(getdate(r.data))
-	return dias
+	return dias | _dias_uteis_sem_escala(vigilante, de, ate)
+
+
+def _dias_uteis_sem_escala(vigilante, de, ate):
+	"""Working days of a guard who has no escala (Categoria with faltas_pelo_rh): the
+	weekdays, when the regime is a Dias Úteis one. Other regimes can't be known. A
+	Saturday is never expected — if they missed one, RH just marks it."""
+	from sigos.utils import categorias_sem_escala
+
+	v = frappe.db.get_value("Vigilante", vigilante, ["categoria", "regime_do_vigilante"], as_dict=True)
+	if not v or not v.regime_do_vigilante or v.categoria not in categorias_sem_escala():
+		return set()
+	tipo = frappe.db.get_value("Regime", v.regime_do_vigilante, "tipo_ciclo") or ""
+	if not tipo.startswith("Dias Úteis"):
+		return set()
+	return {d for d in _expandir([(de, ate)], getdate(de), getdate(ate)) if d.weekday() < 5}
 
 
 def _classificar_ausencias(vigilante, de, ate):

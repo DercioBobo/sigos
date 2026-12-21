@@ -41,8 +41,9 @@ async function _sugerir_accao_escala(frm) {
 	const { vigilante, novo_regime } = frm.doc;
 	if (!vigilante || !novo_regime) return;
 
-	const vr = await frappe.db.get_value("Vigilante", vigilante, "posto_de_vigilancia");
+	const vr = await frappe.db.get_value("Vigilante", vigilante, ["posto_de_vigilancia", "categoria"]);
 	const posto = vr && vr.message ? vr.message.posto_de_vigilancia : null;
+	const sem_escala = (await frappe.xcall("sigos.api.get_categorias_sem_escala")) || [];
 
 	let existe = null;
 	if (posto) {
@@ -55,7 +56,11 @@ async function _sugerir_accao_escala(frm) {
 	}
 
 	let opcoes, sugestao, desc;
-	if (!posto) {
+	if (sem_escala.includes(vr?.message?.categoria)) {
+		opcoes = ["Deixar sem escala"];
+		sugestao = "Deixar sem escala";
+		desc = __("Esta categoria não tem escala: as faltas são marcadas pelo RH.");
+	} else if (!posto) {
 		opcoes = ["Deixar sem escala"];
 		sugestao = "Deixar sem escala";
 		desc = __("O vigilante não tem posto — não há escala para alocar.");

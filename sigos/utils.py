@@ -442,6 +442,12 @@ def atualizar_ocupacao_posto(posto_name: str):
 		)
 
 
+def categorias_sem_escala() -> set:
+	"""Categorias whose faltas RH marks (ADC, Secretária…): their guards have a posto but
+	never an escala."""
+	return set(frappe.get_all("Categoria Vigilante", filters={"faltas_pelo_rh": 1}, pluck="name"))
+
+
 def get_escalas_activas_com_vigilante(vigilante: str) -> list:
 	"""
 	Return all Activo Escalas that contain this vigilante.

@@ -60,7 +60,7 @@
    "label": "Faltas Marcadas pelo RH",
    "default": "0",
    "in_list_view": 1,
-   "description": "As faltas destes vigilantes (ex. ADC, Secretária) são registadas só pelo RH, em Ausências com o Tipo de Registo Falta Administrativa. Deixam de aparecer na folha normal das Operações."
+   "description": "As faltas destes vigilantes (ex. ADC, Secretária) são registadas só pelo RH, em Ausências com o Tipo de Registo Falta Administrativa. Não entram em nenhuma escala."
   },
   {
    "fieldname": "categoria_inferior",
@@ -103,7 +103,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-21 10:00:00.000000",
+ "modified": "2026-12-21 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "SIGOS Setup",
  "name": "Categoria Vigilante",

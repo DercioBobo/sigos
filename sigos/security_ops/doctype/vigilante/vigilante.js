@@ -763,6 +763,8 @@ function _render_mini_dash(frm) {
 		if (d.hoje) {
 			if (d.hoje.e_folga) $hoje.html(`<span class="vigd-chip cell-folga">${__("Folga")}</span>`);
 			else $hoje.html(`<span class="vigd-chip ${_DASH_PER_CLS[d.hoje.periodo] || "cell-folga"}">${esc(d.hoje.turno || "")}</span>`);
+		} else if (d.sem_escala) {
+			$hoje.html(`<span class="vigd-dim">${__("Não tem (faltas pelo RH)")}</span>`);
 		} else if (ativo && frm.doc.posto_de_vigilancia) {
 			// active + posto but no row today = not in any active escala — that's a gap
 			$hoje.html(`<span class="vigd-warn">${__("Sem escala")}</span>`);

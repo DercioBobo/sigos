@@ -319,7 +319,13 @@ class Vigilante(Document):
 		if not before:
 			return
 
-		self._migrar_escala_reserva_se_mudou(before)
+		# Categorias whose faltas RH marks have no escala: joining one takes the guard
+		# off theirs, leaving it puts them back on their posto's.
+		from sigos.utils import categorias_sem_escala
+		categorias = categorias_sem_escala()
+		sem_antes, sem_agora = before.categoria in categorias, self.categoria in categorias
+
+		self._migrar_escala_reserva_se_mudou(before, sem_antes, sem_agora)
 
 		old_posto, old_regime = before.posto_de_vigilancia, before.regime_do_vigilante
 		new_posto, new_regime = self.posto_de_vigilancia, self.regime_do_vigilante
@@ -328,13 +334,15 @@ class Vigilante(Document):
 		# status leaves Activo with same posto, so they must be pulled from the escala).
 		posto_regime_mudou = (old_posto, old_regime) != (new_posto, new_regime)
 		activo_mudou = (before.status == "Activo") != (self.status == "Activo")
-		if not (posto_regime_mudou or activo_mudou):
+		if not (posto_regime_mudou or activo_mudou or sem_antes != sem_agora):
 			return
+		if sem_antes:
+			old_posto, old_regime = None, None  # they were on none
 
 		# Only place the guard into a new escala if they are active and assigned.
 		# escala_modo == "sem_escala" (set by Troca De Regime "Deixar sem escala") forces
 		# a remove-only migration: the guard leaves the old escala but joins none.
-		if self.flags.get("escala_modo") == "sem_escala":
+		if sem_agora or self.flags.get("escala_modo") == "sem_escala":
 			destino = (None, None)
 		elif self.status == "Activo" and new_posto and new_regime:
 			destino = (new_posto, new_regime)
@@ -357,7 +365,7 @@ class Vigilante(Document):
 			evitar_colisao=not via_cobridor,
 		)
 
-	def _migrar_escala_reserva_se_mudou(self, before):
+	def _migrar_escala_reserva_se_mudou(self, before, sem_antes=False, sem_agora=False):
 		"""
 		Reserva-escala (delegação-scoped, no posto — Escala Do Vigilante
 		tipo_de_escala == "Reserva") membership follows Reserva status the same
@@ -368,10 +376,13 @@ class Vigilante(Document):
 		Reserva escala for a delegação (most won't have one); warns when there's
 		more than one (ambiguous — needs a manual pick).
 		"""
-		entrou_reserva = before.status != "Reserva" and self.status == "Reserva"
-		saiu_reserva = before.status == "Reserva" and self.status != "Reserva"
+		# On a Reserva escala = in Reserva AND in a categoria that has escalas.
+		estava = before.status == "Reserva" and not sem_antes
+		esta = self.status == "Reserva" and not sem_agora
+		entrou_reserva = esta and not estava
+		saiu_reserva = estava and not esta
 		delegacao_mudou_em_reserva = (
-			before.status == "Reserva" and self.status == "Reserva"
+			estava and esta
 			and before.delegacao != self.delegacao
 		)
 		if not (entrou_reserva or saiu_reserva or delegacao_mudou_em_reserva):

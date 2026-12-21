@@ -158,7 +158,7 @@ def _activo_para_reserva(nome, params):
 
 
 @verificacao("fora_da_escala", "operacoes", "Activos fora da escala", AVISO, SUPERVISAO,
-	"Vigilantes com posto que não estão na escala activa desse posto.")
+	"Vigilantes com posto que não estão na escala activa desse posto (sem contar as categorias com faltas marcadas pelo RH, que não têm escala).")
 def fora_da_escala():
 	return [
 		_lv(v, _("Posto {0} · fora da escala activa").format(v.posto_de_vigilancia))
@@ -167,6 +167,9 @@ def fora_da_escala():
 			FROM `tabVigilante` v
 			WHERE v.status = 'Activo' AND IFNULL(v.posto_de_vigilancia, '') != ''
 			  AND IFNULL(v.cobertura_de_posto_activa, '') = ''
+			  AND NOT EXISTS (
+				SELECT 1 FROM `tabCategoria Vigilante` c
+				WHERE c.name = v.categoria AND c.faltas_pelo_rh = 1)
 			  AND NOT EXISTS (
 				SELECT 1 FROM `tabTab Vigilante Do Posto` t
 				JOIN `tabEscala Do Vigilante` e ON e.name = t.parent

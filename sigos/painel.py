@@ -40,6 +40,7 @@ def painel_operacional(data=None, delegacao=None, cliente=None, posto=None, busc
 	for r in escala:
 		por_posto.setdefault(r["posto"], []).append(r)
 
+	so_rh = _postos_so_do_rh(nomes_posto)
 	cards = []
 	agg = {
 		"escalados": 0, "presentes": 0, "faltas": 0, "ferias": 0,
@@ -48,6 +49,8 @@ def painel_operacional(data=None, delegacao=None, cliente=None, posto=None, busc
 
 	for p in postos:
 		linhas = por_posto.get(p["name"], [])
+		if not linhas and p["name"] in so_rh:
+			continue  # only ADC/Secretária… there: no escala by design, not a gap
 		guardas = []
 		gaps = 0
 		for r in linhas:
@@ -229,6 +232,24 @@ def _postos_activos(delegacao, cliente, posto):
 		params,
 		as_dict=True,
 	)
+
+
+def _postos_so_do_rh(nomes_posto):
+	"""Postos whose Activo guards are all of categorias without escala (faltas_pelo_rh)."""
+	if not nomes_posto:
+		return set()
+	return set(frappe.db.sql(
+		"""
+		SELECT v.posto_de_vigilancia
+		FROM `tabVigilante` v
+		LEFT JOIN `tabCategoria Vigilante` c ON c.name = v.categoria
+		WHERE v.status = 'Activo' AND v.posto_de_vigilancia IN %(postos)s
+		GROUP BY v.posto_de_vigilancia
+		HAVING MIN(IFNULL(c.faltas_pelo_rh, 0)) = 1
+		""",
+		{"postos": tuple(nomes_posto)},
+		pluck=True,
+	))
 
 
 def _escala_do_dia(d, nomes_posto):

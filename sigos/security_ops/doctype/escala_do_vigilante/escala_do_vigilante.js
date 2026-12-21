@@ -224,11 +224,13 @@ function _sincronizar_vigilantes(frm) {
 		args: {
 			doctype: "Vigilante",
 			filters,
-			fields: ["name", "nome_completo"],
+			fields: ["name", "nome_completo", "categoria"],
 			limit_page_length: 0,
 		},
-		callback(r) {
-			const guards = r.message || [];
+		async callback(r) {
+			// ADC, Secretária… (faltas marked by RH) have no escala; the server drops them too.
+			const sem_escala = (await frappe.xcall("sigos.api.get_categorias_sem_escala")) || [];
+			const guards = (r.message || []).filter(g => !sem_escala.includes(g.categoria));
 			if (!guards.length) {
 				frappe.msgprint(reserva
 					? __("Nenhum vigilante em Reserva nesta delegação.")

@@ -17,7 +17,9 @@ class TrocaDeRegime(Document):
 			if regime_antigo == self.novo_regime:
 				return  # nothing to do
 
-			modo = self.accao_escala or "Deixar sem escala"
+			from sigos.utils import categorias_sem_escala
+			sem_escala = vig.categoria in categorias_sem_escala()  # faltas marked by RH
+			modo = "Deixar sem escala" if sem_escala else (self.accao_escala or "Deixar sem escala")
 			posto = vig.posto_de_vigilancia
 
 			# Validate the chosen escala action against reality (one escala per posto+regime).
@@ -50,7 +52,9 @@ class TrocaDeRegime(Document):
 			registar(self.vigilante,
 				_("Regime alterado: <b>{0}</b> → <b>{1}</b>").format(regime_antigo or "-", self.novo_regime), self)
 
-			if modo == "Deixar sem escala":
+			if sem_escala:
+				extra, indicador = _("Esta categoria não tem escala: as faltas são marcadas pelo RH."), "green"
+			elif modo == "Deixar sem escala":
 				extra, indicador = (
 					_("O vigilante ficou <b>sem escala</b> — aloque-o manualmente quando quiser."),
 					"orange",
