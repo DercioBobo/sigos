@@ -97,6 +97,7 @@ Salary-Slip-driven (`payroll_ext/salary_slip_hooks.py`).
 - **Employee tab "Salário & INSS"** (permlevel 2 — only System Manager, SIGOS Manager, Aprovador RH, RH Normal, HR Manager; granted by `garantir_permissao_rh_employee` in `after_migrate`): Regime INSS, read-only mirrors of the SSA in force (synced on SSA submit/cancel + daily), "Alterar Salário / Estrutura" button, and **Subsídios Fixos** (admins only → earnings on every slip).
 - **Page "Salários Administrativos"** — bulk salary / structure / Regime INSS.
 - **INSS is configured in the Salary Structure, not in code.** HRMS merges the Employee into the formula context, so on the INSS deduction row use e.g. condition `custom_regime_inss != "Isento"` (and a different rate for `"Pensionista"` in the formula if needed). IRPS formulas that subtract INSS stay consistent automatically.
+- **Earnings exempt from INSS / IRPS** — tick `Não Sujeito a INSS` / `Não Sujeito a IRPS` on the Salary Component. The Salary Slip override (`payroll_ext/salary_slip.py`) totals them before the deductions are calculated; the Salary Structure formulas must use them: INSS on `gross_pay - custom_nao_sujeito_inss`, IRPS on `custom_taxable_earnings`.
 
 ### Vigilante timeline
 Every operational doc writes an Info Comment against the Vigilante via `timeline.py registar(vigilante, texto, origem)` (never throws). New operations should call `registar` too.

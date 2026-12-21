@@ -35,6 +35,11 @@ doctype_js = {
 }
 
 # Show all Postos of a contract under the Project's Connections tab
+# Earnings left out of the INSS / IRPS base (Salary Component checkboxes).
+override_doctype_class = {
+	"Salary Slip": "sigos.payroll_ext.salary_slip.SIGOSSalarySlip",
+}
+
 override_doctype_dashboards = {
 	"Project": "sigos.overrides.project_dashboard",
 }
