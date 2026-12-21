@@ -3,6 +3,7 @@ frappe.ui.form.on("Customer", {
 	refresh(frm) {
 		_resumo_faturacao(frm);
 		if (frm.is_new()) return;
+		sigos.vigilantes_contrato.botao(frm);
 		frm.add_custom_button(__("Faturar Mês"), () => sigos.faturar_mes(frm.doc.name), __("SIGOS"));
 		frm.add_custom_button(__("Previsão de Faturação"), () => frappe.set_route("previsao-de-faturacao"), __("SIGOS"));
 	},

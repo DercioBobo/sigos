@@ -22,6 +22,7 @@ app_include_js = [
 	"/assets/sigos/js/ficha_vigilante.js",
 	"/assets/sigos/js/historico_vigilante.js",
 	"/assets/sigos/js/project_subsidio_matrix.js",
+	"/assets/sigos/js/vigilantes_contrato.js",
 ]
 
 # Form scripts attached to standard (non-SIGOS) doctypes

@@ -6,6 +6,7 @@
 frappe.ui.form.on("Project", {
 	refresh(frm) {
 		if (frm.is_new()) return;
+		sigos.vigilantes_contrato.botao(frm);
 
 		// Grid-level button, always visible above the Subsídios table (not tucked
 		// into the form's own button bar) — the subsídios table only defines the
