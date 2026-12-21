@@ -31,6 +31,12 @@ def execute(filters=None):
 		cond += " AND cust.customer_group = %(customer_group)s"
 		params["customer_group"] = filters["customer_group"]
 
+	if filters.get("categorias"):
+		# the slip's own categoria (as it was that month); older slips may not have it
+		cond += " AND COALESCE(NULLIF(ss.custom_categoria, ''), emp.custom_categoria, '') {} %(categorias)s".format(
+			"NOT IN" if filters.get("excluir_categorias") else "IN")
+		params["categorias"] = tuple(frappe.parse_json(filters["categorias"]))
+
 	# custom_contanib (NIB) lives on Employee, not Salary Slip — the old script
 	# assumed it was on the slip itself, which never worked; joined here instead.
 	# Project is joined (left, since custom_projecto can be blank) to filter by

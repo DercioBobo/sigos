@@ -512,6 +512,27 @@
  },
  {
   "doctype": "Custom Field",
+  "dt": "Payroll Entry",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_categorias",
+  "fieldtype": "Table MultiSelect",
+  "options": "Payroll Entry Categoria",
+  "label": "Filtrar por Categoria",
+  "description": "Pode escolher várias. Vazio = todas.",
+  "insert_after": "custom_situacao"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Payroll Entry",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_excluir_categorias",
+  "fieldtype": "Check",
+  "label": "Todos excepto estas categorias",
+  "depends_on": "eval:(doc.custom_categorias || []).length",
+  "insert_after": "custom_categorias"
+ },
+ {
+  "doctype": "Custom Field",
   "dt": "Sales Invoice",
   "module": "SIGOS Setup",
   "fieldname": "custom_regime_h24",

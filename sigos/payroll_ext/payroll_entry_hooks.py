@@ -8,8 +8,8 @@ only fill it when blank, so a deliberate per-run choice in the UI is never
 clobbered.
 
 (2) Narrows the "Get Employees" result by Grupo de Cliente / Cliente / Delegação /
-Projecto / Situação (custom_customer_group / custom_customer / custom_delegacao /
-custom_project / custom_situacao — SIGOS Setup custom fields). Deliberately does
+Projecto / Situação / Categoria (custom_customer_group / custom_customer / custom_delegacao /
+custom_project / custom_situacao / custom_categorias — SIGOS Setup custom fields). Deliberately does
 NOT touch HRMS's own employee-fetch query (its internals aren't something we want
 to depend on across upgrades) — instead it PRUNES the `employees` child table
 after HRMS has already populated it, right before save. Re-run "Get Employee
@@ -66,7 +66,9 @@ def _filtrar_employees_por_criterio(doc):
 	cliente = doc.get("custom_customer")
 	projecto = doc.get("custom_project")
 	situacao = doc.get("custom_situacao") or "Activos"
-	if not (delegacao or grupo_cliente or cliente or projecto or situacao != "Todos"):
+	categorias = {r.categoria for r in doc.get("custom_categorias") or [] if r.categoria}
+	excluir_categorias = doc.get("custom_excluir_categorias")
+	if not (delegacao or grupo_cliente or cliente or projecto or categorias or situacao != "Todos"):
 		return
 
 	linhas = doc.get("employees") or []
@@ -77,7 +79,7 @@ def _filtrar_employees_por_criterio(doc):
 	info_by_emp = {
 		e.name: e for e in frappe.get_all(
 			"Employee", filters={"name": ["in", nomes]},
-			fields=["name", "status", "custom_delegacao", "custom_project", "custom_vigilante"],
+			fields=["name", "status", "custom_delegacao", "custom_project", "custom_vigilante", "custom_categoria"],
 		)
 	}
 
@@ -107,6 +109,9 @@ def _filtrar_employees_por_criterio(doc):
 		if not info:
 			return True  # can't classify (shouldn't happen) — don't silently drop
 		if delegacao and info.custom_delegacao != delegacao:
+			return False
+		# in the chosen categorias — or, with the tick, in none of them
+		if categorias and (info.custom_categoria in categorias) == bool(excluir_categorias):
 			return False
 		if projecto and info.custom_project != projecto:
 			return False

@@ -52,6 +52,13 @@ frappe.query_reports["File"] = {
 				return cliente ? { filters: { customer: cliente } } : {};
 			},
 		},
+		{
+			fieldname: "categorias",
+			label: __("Categoria"),
+			fieldtype: "MultiSelectList",
+			get_data: (txt) => frappe.db.get_link_options("Categoria Vigilante", txt),
+		},
+		{ fieldname: "excluir_categorias", label: __("Todos excepto estas categorias"), fieldtype: "Check" },
 	],
 
 	// Suggest the current payroll period, honouring SIGOS Settings.dia_corte_folha.
