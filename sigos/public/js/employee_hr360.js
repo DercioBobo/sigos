@@ -18,6 +18,7 @@ frappe.ui.form.on("Employee", {
 		frm.set_query("salary_component", "custom_subsidios_fixos", () => ({ filters: { type: "Earning" } }));
 	},
 	refresh(frm) {
+		_mecanografico_automatico_emp(frm);
 		_rh360_setup(frm);
 		if (!frm.is_new() && frm.doc.custom_vigilante) {
 			frm.add_custom_button(__("Ver Histórico"), () => sigos.historico.abrir(frm.doc.custom_vigilante));
@@ -44,6 +45,26 @@ frappe.ui.form.on("Employee", {
 			frm.doc.custom_estrutura_salarial_actual);
 	},
 });
+
+// ─── Número mecanográfico automático (SIGOS Settings.mecanografico_automatico) ─
+// Given by the server when the Employee is created. One created before without a
+// number stays editable.
+let _emp_mec_auto = null;
+function _mecanografico_automatico_emp(frm) {
+	if (!frm.fields_dict.custom_mecanografico) return;
+	if (_emp_mec_auto === null) {
+		frappe.xcall("sigos.mecanografico.automatico").then((v) => {
+			_emp_mec_auto = !!v;
+			if (_emp_mec_auto) _mecanografico_automatico_emp(frm);
+		});
+		return;
+	}
+	if (!_emp_mec_auto) return;
+	const novo = frm.is_new();
+	if (novo) frm.doc.custom_mecanografico = null;  // e.g. a duplicated form
+	frm.set_df_property("custom_mecanografico", "read_only", novo || frm.doc.custom_mecanografico ? 1 : 0);
+	frm.set_df_property("custom_mecanografico", "description", novo ? __("Gerado automaticamente ao gravar.") : "");
+}
 
 // ─── Tab "Salário & INSS" → Rendimentos e Descontos (HR only, permlevel 2) ─────
 // Preview of the current payroll period built by the real payroll code

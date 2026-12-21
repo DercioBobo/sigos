@@ -74,6 +74,7 @@ class Vigilante(Document):
 
 	def validate(self):
 		self._validar_data_admissao()           # required before admission/Employee creation
+		self._gerar_mecanografico()             # on admission, if automatic
 		self._bloquear_mecanografico_duplicado()  # hard stop — before an Employee gets created for a dupe
 		self._criar_employee_se_necessario()    # must run before the link check
 		self._auto_activar_com_posto()
@@ -445,6 +446,18 @@ class Vigilante(Document):
 				title=_("Data de Admissão Obrigatória"),
 			)
 
+	def _gerar_mecanografico(self):
+		"""SIGOS Settings.mecanografico_automatico: number a guard being admitted — same
+		moment as _criar_employee_se_necessario, so a candidate RH never admits doesn't
+		use one up."""
+		self.mecanografico = (self.mecanografico or "").strip() or None
+		if self.mecanografico or self.funcionario or self.status not in ("Pre-Adimissão", "Activo"):
+			return
+		from sigos.mecanografico import automatico, gerar_proximo
+
+		if automatico():
+			self.mecanografico = gerar_proximo()
+
 	def _bloquear_mecanografico_duplicado(self):
 		"""
 		Hard stop — unlike _avisar_duplicado_por_documento below (numero_documento)
@@ -470,6 +483,11 @@ class Vigilante(Document):
 				.format(self.mecanografico, outro[1], outro[0]),
 				title=_("Número Mecanográfico Duplicado"),
 			)
+		# Administrativos share the same numbers (they only have the Employee).
+		if self.has_value_changed("mecanografico"):
+			from sigos.mecanografico import validar_unico_em_employee
+
+			validar_unico_em_employee(self.mecanografico, self.funcionario, self.name)
 
 	def _guardar_mudanca_regime(self):
 		"""

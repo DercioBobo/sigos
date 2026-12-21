@@ -99,6 +99,9 @@ Salary-Slip-driven (`payroll_ext/salary_slip_hooks.py`).
 - **INSS is configured in the Salary Structure, not in code.** HRMS merges the Employee into the formula context, so on the INSS deduction row use e.g. condition `custom_regime_inss != "Isento"` (and a different rate for `"Pensionista"` in the formula if needed). IRPS formulas that subtract INSS stay consistent automatically.
 - **Earnings exempt from INSS / IRPS** — tick `Não Sujeito a INSS` / `Não Sujeito a IRPS` on the Salary Component. The Salary Slip override (`payroll_ext/salary_slip.py`) totals them before the deductions are calculated; the Salary Structure formulas must use them: INSS on `gross_pay - custom_nao_sujeito_inss`, IRPS on `custom_taxable_earnings`.
 
+### Número mecanográfico
+`mecanografico.py`. One number per person across vigilantes and administrativos; a number in use is always refused. SIGOS Settings `mecanografico_automatico` (default off) gives each new hire the highest number + 1 — vigilantes on admission, administrativos when the Employee is created.
+
 ### Vigilante timeline
 Every operational doc writes an Info Comment against the Vigilante via `timeline.py registar(vigilante, texto, origem)` (never throws). New operations should call `registar` too.
 

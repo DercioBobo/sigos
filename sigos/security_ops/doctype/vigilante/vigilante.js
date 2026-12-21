@@ -95,6 +95,8 @@ frappe.ui.form.on("Vigilante", {
 		// the record, otherwise the auto-filled today() default is stuck read-only.
 		frm.set_df_property("data_admissao", "read_only", (is_rh || is_ops) ? 0 : 1);
 
+		_mecanografico_automatico(frm);
+
 		// funcionario always read-only (system-managed)
 		frm.set_df_property("funcionario", "read_only", 1);
 
@@ -204,6 +206,26 @@ function _toggle_posicao(frm) {
 	} else {
 		frm.set_df_property("posicao", "hidden", _posicao_activo ? 0 : 1);
 	}
+}
+
+// ─── Número mecanográfico automático (SIGOS Settings.mecanografico_automatico) ─
+// Given by the server on admission. A guard admitted before without a number stays
+// editable, so RH can type it.
+let _mec_auto = null;
+function _mecanografico_automatico(frm) {
+	if (_mec_auto === null) {
+		frappe.xcall("sigos.mecanografico.automatico").then((v) => {
+			_mec_auto = !!v;
+			if (_mec_auto) _mecanografico_automatico(frm);
+		});
+		return;
+	}
+	if (!_mec_auto) return;
+	if (frm.is_new()) frm.doc.mecanografico = null;  // e.g. a duplicated form
+	if (!frm.doc.mecanografico && frm.doc.funcionario) return;
+	frm.set_df_property("mecanografico", "read_only", 1);
+	frm.set_df_property("mecanografico", "description",
+		frm.doc.mecanografico ? "" : __("Gerado automaticamente na admissão."));
 }
 
 // ─── Supervisor (customer-specific, SIGOS Settings.supervisor_activo) ─────────

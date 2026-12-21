@@ -29,6 +29,7 @@
   "col_ss_rh1",
   "valor_padrao_uniforme",
   "meses_padrao_uniforme",
+  "mecanografico_automatico",
   "sec_ss_ferias",
   "ferias_activo",
   "leave_type_ferias",
@@ -292,6 +293,13 @@
    "fieldtype": "Int",
    "label": "Meses Padrão Uniforme",
    "default": "6"
+  },
+  {
+   "fieldname": "mecanografico_automatico",
+   "fieldtype": "Check",
+   "label": "Gerar Número Mecanográfico Automaticamente",
+   "default": "0",
+   "description": "Ligado: cada nova admissão recebe o maior número existente + 1. Desligado: escreve-se à mão, desde que ainda não exista."
   },
   {
    "fieldname": "sec_ss_ferias",
@@ -985,7 +993,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-24 10:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "SIGOS Setup",
  "name": "SIGOS Settings",
