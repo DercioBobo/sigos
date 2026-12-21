@@ -70,6 +70,18 @@ frappe.ui.form.on("Vigilante", {
 		_verificar_duplicados(frm);
 	},
 
+	// The posto decides the contract (the server does the same on save).
+	posto_de_vigilancia(frm) {
+		const posto = frm.doc.posto_de_vigilancia;
+		const aplicar = (project) => {
+			if (frm.doc.posto_de_vigilancia !== posto) return;
+			frm.set_value("projecto", project || null);
+			frm.trigger("_aplicar_permissoes");
+		};
+		if (!posto) return aplicar(null);
+		frappe.db.get_value("Posto De Vigilancia", posto, "project").then((r) => aplicar((r.message || {}).project));
+	},
+
 	delegacao(frm) {
 		frm.set_value("posto_de_vigilancia", "");
 		frm.set_query("posto_de_vigilancia", () => ({
@@ -96,6 +108,7 @@ frappe.ui.form.on("Vigilante", {
 		frm.set_df_property("data_admissao", "read_only", (is_rh || is_ops) ? 0 : 1);
 
 		_mecanografico_automatico(frm);
+		_projecto_editavel(frm, is_ops);
 
 		// funcionario always read-only (system-managed)
 		frm.set_df_property("funcionario", "read_only", 1);
@@ -1022,4 +1035,18 @@ function _idade_de_dob(dob_str) {
 	const m    = hoje.getMonth() - dob.getMonth();
 	if (m < 0 || (m === 0 && hoje.getDate() < dob.getDate())) idade--;
 	return idade;
+}
+
+// Projecto comes from the posto; open only without a posto or when the posto has no contract.
+function _projecto_editavel(frm, pode) {
+	const posto = frm.doc.posto_de_vigilancia;
+	const abrir = (sim) => frm.set_df_property("projecto", "read_only", sim ? 0 : 1);
+	abrir(pode && !posto);
+	if (!pode || !posto) return;
+	Promise.all([
+		frappe.db.get_value("Posto De Vigilancia", posto, "project"),
+		frappe.xcall("sigos.security_ops.doctype.vigilante.vigilante.projecto_desbloqueado"),
+	]).then(([r, desbloqueado]) => {
+		if (frm.doc.posto_de_vigilancia === posto) abrir(desbloqueado || !(r.message || {}).project);
+	});
 }

@@ -496,7 +496,8 @@
    "label": "Projecto",
    "options": "Project",
    "fetch_from": "posto_de_vigilancia.project",
-   "read_only": 1,
+   "fetch_if_empty": 1,
+   "description": "Vem do posto. Só se preenche à mão quando não há posto ou o posto não tem contrato.",
    "permlevel": 1
   },
   {
@@ -695,7 +696,7 @@
    "link_fieldname": "vigilante"
   }
  ],
- "modified": "2026-10-23 18:00:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Security Ops",
  "name": "Vigilante",

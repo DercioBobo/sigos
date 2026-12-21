@@ -63,6 +63,12 @@ def limpar_campos_operacionais(vig):
 		vig.set(f, None)
 
 
+@frappe.whitelist()
+def projecto_desbloqueado():
+	"""SIGOS Settings: Projecto temporarily open for every vigilante (e.g. for an import)."""
+	return frappe.utils.cint(frappe.db.get_single_value("SIGOS Settings", "desbloquear_projecto_vigilante"))
+
+
 class Vigilante(Document):
 
 	def before_insert(self):
@@ -73,6 +79,7 @@ class Vigilante(Document):
 		self._calcular_idade()
 
 	def validate(self):
+		self._projecto_do_posto()               # before anything that reads the contract (salary…)
 		self._validar_data_admissao()           # required before admission/Employee creation
 		self._gerar_mecanografico()             # on admission, if automatic
 		self._bloquear_mecanografico_duplicado()  # hard stop — before an Employee gets created for a dupe
@@ -87,6 +94,35 @@ class Vigilante(Document):
 		self._aplicar_salario_padrao_reserva()
 		self._reter_salario_mais_alto()
 		self._avisar_duplicado_por_documento()
+
+	def _projecto_do_posto(self):
+		"""The posto decides the contract. Projecto is only filled by hand when there's no
+		posto, or the posto has no contract (posto interno) — cliente then follows it.
+
+		While SIGOS Settings.desbloquear_projecto_vigilante is on, a projecto typed or
+		imported wins over the posto's, and changes ONLY the projecto (no salary). Locked
+		again, it stays until the guard changes posto or the posto changes contract."""
+		antes = self.get_doc_before_save()
+		mudou_posto = not antes or antes.posto_de_vigilancia != self.posto_de_vigilancia
+		mudou_projecto = self.projecto != (antes.projecto if antes else None)
+		do_posto = self.posto_de_vigilancia and frappe.db.get_value(
+			"Posto De Vigilancia", self.posto_de_vigilancia, "project")
+		if do_posto:
+			if self.projecto and mudou_projecto and projecto_desbloqueado():
+				self.flags.so_projecto = not mudou_posto
+			else:
+				self.projecto = do_posto if mudou_posto else (antes.projecto or do_posto)
+		elif antes and mudou_posto and not mudou_projecto:
+			self.projecto = None  # left that posto, so its contract too
+		elif antes and mudou_projecto and not mudou_posto and projecto_desbloqueado():
+			self.flags.so_projecto = True
+		proj = self.projecto and frappe.db.get_value(
+			"Project", self.projecto, ["project_name", "customer"], as_dict=True)
+		self.nome_do_projecto = proj.project_name if proj else None
+		if proj:
+			self.cliente = proj.customer
+		elif not self.posto_de_vigilancia:
+			self.cliente = None
 
 	def on_update(self):
 		self._registar_congelamento_auto()
@@ -171,7 +207,7 @@ class Vigilante(Document):
 			return  # new doc, or first-ever assignment — nothing to floor from
 
 		mudou = (
-			before.projecto != self.projecto
+			(before.projecto != self.projecto and not self.flags.so_projecto)
 			or before.regime_do_vigilante != self.regime_do_vigilante
 			or before.status != self.status
 		)
@@ -244,7 +280,7 @@ class Vigilante(Document):
 			before is None
 			or before.funcionario != self.funcionario
 			or before.regime_do_vigilante != self.regime_do_vigilante
-			or before.projecto != self.projecto
+			or (before.projecto != self.projecto and not self.flags.so_projecto)
 			or before.status != self.status
 			or before.salario_base_manual != self.salario_base_manual
 		)

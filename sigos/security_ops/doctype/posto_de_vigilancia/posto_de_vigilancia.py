@@ -201,18 +201,12 @@ class PostoDeVigilancia(Document):
 		vigs = frappe.get_all(
 			"Vigilante", filters={"posto_de_vigilancia": self.name}, pluck="name"
 		)
+		valores = {"tipo_de_posto": self.tipo_de_posto}
+		# only when the contract itself changed: a guard's projecto may have been set by hand
+		if before.project != self.project or before.cliente != self.cliente:
+			valores.update(cliente=self.cliente, projecto=self.project, nome_do_projecto=nome_proj)
 		for v in vigs:
-			frappe.db.set_value(
-				"Vigilante",
-				v,
-				{
-					"cliente": self.cliente,
-					"projecto": self.project,
-					"nome_do_projecto": nome_proj,
-					"tipo_de_posto": self.tipo_de_posto,
-				},
-				update_modified=False,
-			)
+			frappe.db.set_value("Vigilante", v, valores, update_modified=False)
 
 		escalas = frappe.get_all(
 			"Escala Do Vigilante", filters={"posto_de_vigilancia": self.name}, pluck="name"
