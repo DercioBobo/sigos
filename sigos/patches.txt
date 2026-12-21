@@ -46,3 +46,4 @@ sigos.patches.backfill_employee_salario_actual
 sigos.patches.ausencia_administrativa_para_folha
 sigos.patches.categorias_faltas_pelo_rh
 sigos.patches.retirar_faltas_pelo_rh_das_escalas
+sigos.patches.ressincronizar_salario_actual_employee

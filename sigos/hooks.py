@@ -105,7 +105,10 @@ doc_events = {
 		"on_update": "sigos.sync.vigilante_to_employee",
 	},
 	"Employee": {
-		"validate": "sigos.mecanografico.employee_validate",
+		"validate": [
+			"sigos.mecanografico.employee_validate",
+			"sigos.administrativos.employee_validate",
+		],
 		"on_update": "sigos.sync.employee_to_vigilante",
 	},
 	"Customer": {

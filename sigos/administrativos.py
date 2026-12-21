@@ -55,16 +55,24 @@ def sincronizar_salario(employee):
 	"""Refresh the Employee's read-only salary mirrors from the SSA in force."""
 	if not employee or not frappe.db.has_column("Employee", "custom_salario_base_actual"):
 		return
+	frappe.db.set_value("Employee", employee, _espelho_salario(employee), update_modified=False)
+
+
+def _espelho_salario(employee):
 	ssa = ssa_em_vigor(employee)
-	frappe.db.set_value(
-		"Employee", employee,
-		{
-			"custom_salario_base_actual": flt(ssa.base) if ssa else 0,
-			"custom_estrutura_salarial_actual": ssa.salary_structure if ssa else None,
-			"custom_salario_desde": ssa.from_date if ssa else None,
-		},
-		update_modified=False,
-	)
+	return {
+		"custom_salario_base_actual": flt(ssa.base) if ssa else 0,
+		"custom_estrutura_salarial_actual": ssa.salary_structure if ssa else None,
+		"custom_salario_desde": ssa.from_date if ssa else None,
+	}
+
+
+def employee_validate(doc, method=None):
+	"""Employee validate (hooks.py): a form opened before the SSA was submitted still holds
+	the old mirrors, and saving it would write them back — always take the SSA's."""
+	if doc.is_new() or not doc.meta.has_field("custom_salario_base_actual"):
+		return
+	doc.update(_espelho_salario(doc.name))
 
 
 def ao_mudar_ssa(doc, method=None):
