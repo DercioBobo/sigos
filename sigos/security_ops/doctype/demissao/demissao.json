@@ -9,10 +9,13 @@
  "engine": "InnoDB",
  "field_order": [
   "naming_series",
+  "tipo",
   "data_de_demissao",
   "motivo",
   "col_d1",
   "vigilante",
+  "funcionario",
+  "nome",
   "mecanografico",
   "col_d2",
   "delegacao",
@@ -30,6 +33,16 @@
    "options": "DEM-.YY.-.##",
    "reqd": 1,
    "set_only_once": 1
+  },
+  {
+   "fieldname": "tipo",
+   "fieldtype": "Select",
+   "label": "Tipo",
+   "options": "Vigilante\nAdministrativo",
+   "default": "Vigilante",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "data_de_demissao",
@@ -55,9 +68,25 @@
    "fieldtype": "Link",
    "label": "Vigilante",
    "options": "Vigilante",
-   "reqd": 1,
    "in_list_view": 1,
-   "link_filters": "[[\"Vigilante\",\"status\",\"!=\",\"Demitido\"]]"
+   "link_filters": "[[\"Vigilante\",\"status\",\"!=\",\"Demitido\"]]",
+   "mandatory_depends_on": "eval:doc.tipo!=='Administrativo'",
+   "depends_on": "eval:doc.tipo!=='Administrativo'"
+  },
+  {
+   "fieldname": "funcionario",
+   "fieldtype": "Link",
+   "label": "Funcionário",
+   "options": "Employee",
+   "depends_on": "eval:doc.tipo==='Administrativo'",
+   "mandatory_depends_on": "eval:doc.tipo==='Administrativo'"
+  },
+  {
+   "fieldname": "nome",
+   "fieldtype": "Data",
+   "label": "Nome",
+   "read_only": 1,
+   "in_list_view": 1
   },
   {
    "fieldname": "mecanografico",
@@ -76,25 +105,28 @@
    "label": "Delegação",
    "options": "Delegacao",
    "fetch_from": "vigilante.delegacao",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.tipo!=='Administrativo'"
   },
   {
    "fieldname": "regime",
    "fieldtype": "Data",
    "label": "Regime",
    "fetch_from": "vigilante.regime_do_vigilante",
-   "read_only": 1
+   "read_only": 1,
+   "depends_on": "eval:doc.tipo!=='Administrativo'"
   },
   {
    "fieldname": "sec_ent",
    "fieldtype": "Section Break",
-   "label": "Entrega de Material"
+   "label": "Entrega de Material e Observações"
   },
   {
    "fieldname": "uniforme",
    "fieldtype": "Select",
    "label": "Uniforme",
-   "options": "\nEntregue\nNão Entregue"
+   "options": "\nEntregue\nNão Entregue",
+   "depends_on": "eval:doc.tipo!=='Administrativo'"
   },
   {
    "fieldname": "col_d3",
@@ -108,7 +140,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-06-02 00:00:00.000000",
+ "modified": "2026-12-21 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Security Ops",
  "name": "Demissao",
@@ -188,7 +220,8 @@
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
- "title_field": "vigilante",
+ "title_field": "nome",
  "track_changes": 1,
- "app": "sigos"
+ "app": "sigos",
+ "search_fields": "vigilante,funcionario,mecanografico"
 }

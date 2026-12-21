@@ -3,9 +3,64 @@ from frappe import _
 from frappe.model.document import Document
 
 
+ADMINISTRATIVO = "Administrativo"
+
+
 class Demissao(Document):
+	"""Leaving the company. tipo Vigilante (default: every automatic Demissão, from the
+	Processo Disciplinar, Denúncia or Rotatividade) or Administrativo — an Employee with
+	no Vigilante, dismissed directly here by RH."""
+
+	def validate(self):
+		self.tipo = self.tipo or "Vigilante"
+		if self.tipo == ADMINISTRATIVO:
+			self._validar_administrativo()
+			return
+		self.funcionario = None
+		if not self.vigilante:
+			frappe.throw(_("Indique o <b>Vigilante</b>."))
+		self.nome = frappe.db.get_value("Vigilante", self.vigilante, "nome_completo")
+
+	def _validar_administrativo(self):
+		if not self.funcionario:
+			frappe.throw(_("Indique o <b>Funcionário</b>."))
+		emp = frappe.db.get_value("Employee", self.funcionario,
+			["employee_name", "status", "custom_vigilante", "custom_mecanografico"], as_dict=True)
+		if emp.custom_vigilante:
+			frappe.throw(_("<b>{0}</b> é vigilante ({1}), não administrativo.").format(
+				emp.employee_name, emp.custom_vigilante))
+		if emp.status == "Left":
+			frappe.throw(_("<b>{0}</b> já está demitido.").format(emp.employee_name))
+		self.vigilante = self.delegacao = self.regime = self.uniforme = None
+		self.nome = emp.employee_name
+		self.mecanografico = emp.custom_mecanografico
+
+	def _demitir_administrativo(self):
+		emp = frappe.get_doc("Employee", self.funcionario)
+		emp.status = "Left"
+		emp.relieving_date = self.data_de_demissao
+		emp.save(ignore_permissions=True)
+		emp.add_comment("Info", _("Demissão registada — data <b>{0}</b> · motivo: {1} · {2}").format(
+			frappe.utils.formatdate(self.data_de_demissao), self.motivo,
+			frappe.utils.get_link_to_form("Demissao", self.name)))
+
+	def on_cancel(self):
+		"""Administrativo: active again — unless the Employee was changed since."""
+		if self.tipo != ADMINISTRATIVO:
+			return
+		emp = frappe.get_doc("Employee", self.funcionario)
+		if emp.status != "Left" or frappe.utils.getdate(emp.relieving_date) != frappe.utils.getdate(self.data_de_demissao):
+			return
+		emp.status = "Active"
+		emp.relieving_date = None
+		emp.save(ignore_permissions=True)
+		emp.add_comment("Info", _("Demissão {0} cancelada — funcionário activo de novo").format(self.name))
 
 	def on_submit(self):
+		if self.tipo == ADMINISTRATIVO:
+			self._demitir_administrativo()
+			return
+
 		# Validate no duplicate submitted Demissao for same vigilante
 		existing = frappe.get_all(
 			"Demissao",

@@ -23,7 +23,7 @@ _MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
 
 # Each source = (FROM ... WHERE fragment, date column). docstatus=1 = submitted/approved.
 _FONTES = {
-	"demissoes": ("`tabDemissao` WHERE docstatus = 1", "data_de_demissao"),
+	"demissoes": ("`tabDemissao` WHERE docstatus = 1 AND tipo = 'Vigilante'", "data_de_demissao"),
 	"rotatividades": ("`tabRotatividade` WHERE docstatus = 1", "data"),
 	"ausencias": (
 		"`tabTabela Ausencia` ta JOIN `tabAusencias` a ON a.name = ta.parent WHERE a.docstatus = 1",

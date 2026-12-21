@@ -78,7 +78,7 @@ def get_cards():
     today = getdate(nowdate())
     ini_mes = getdate(f"{today.year}-{today.month:02d}-01")
     admit_mes = frappe.db.count("Vigilante", {"data_admissao": [">=", ini_mes]})
-    demit_mes = frappe.db.count("Demissao", {"docstatus": 1, "data_de_demissao": [">=", ini_mes]})
+    demit_mes = frappe.db.count("Demissao", {"docstatus": 1, "tipo": "Vigilante", "data_de_demissao": [">=", ini_mes]})
 
     return {
         "activos":         int(v.activos or 0),
@@ -147,7 +147,7 @@ def get_movimento(months=12):
     )
     demit = frappe.db.sql(
         """SELECT DATE_FORMAT(data_de_demissao, '%%Y-%%m') AS ym, COUNT(*) AS n
-           FROM `tabDemissao` WHERE docstatus = 1 AND data_de_demissao >= %(start)s GROUP BY ym""",
+           FROM `tabDemissao` WHERE docstatus = 1 AND tipo = 'Vigilante' AND data_de_demissao >= %(start)s GROUP BY ym""",
         p, as_dict=True,
     )
     rot = frappe.db.sql(
