@@ -12,6 +12,14 @@
   "nome": "Supervisor",  "bloqueada": 0
  },
  {
+  "doctype": "Categoria Vigilante",
+  "nome": "ADC",  "bloqueada": 0,  "faltas_pelo_rh": 1
+ },
+ {
+  "doctype": "Categoria Vigilante",
+  "nome": "Secretária",  "bloqueada": 0,  "faltas_pelo_rh": 1
+ },
+ {
   "doctype": "Turno",
   "turno_nome": "1a Manhã",
   "periodo": "Manhã",

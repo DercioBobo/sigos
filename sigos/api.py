@@ -696,6 +696,7 @@ def get_vigilantes_da_escala(data, periodo=None, grupo_delegados=None, excluir_d
 			v.mecanografico,
 			v.delegacao,
 			v.categoria,
+			COALESCE(cv.faltas_pelo_rh, 0) AS faltas_pelo_rh,
 			v.contacto,
 			v.contacto_alternativo,
 			v.residencia,
@@ -717,6 +718,7 @@ def get_vigilantes_da_escala(data, periodo=None, grupo_delegados=None, excluir_d
 		LEFT JOIN `tabRegime Turno Item` rti
 			ON rti.parent = te.regime AND rti.turno = te.turno
 		LEFT JOIN `tabPosto De Vigilancia` p ON p.name = te.posto
+		LEFT JOIN `tabCategoria Vigilante` cv ON cv.name = v.categoria
 		WHERE e.estado = 'Activo'
 		  AND te.data = %(data)s
 		  {periodo_where}
@@ -871,10 +873,12 @@ def get_vigilantes_reserva(grupo_delegados=None, excluir_doc=None, data=None, pe
 			v.nome_completo,
 			v.mecanografico,
 			v.delegacao,
+			COALESCE(cv.faltas_pelo_rh, 0) AS faltas_pelo_rh,
 			{regime_col} AS regime,
 			{posto_col} AS posto,
 			{turno_col} AS turno
 		FROM `tabVigilante` v
+		LEFT JOIN `tabCategoria Vigilante` cv ON cv.name = v.categoria
 		{join_escala}
 		WHERE v.status = 'Reserva'
 		  AND (v.cobertura_de_posto_activa IS NULL OR v.cobertura_de_posto_activa = '')
@@ -888,6 +892,61 @@ def get_vigilantes_reserva(grupo_delegados=None, excluir_doc=None, data=None, pe
 		_marcar_ja_registados(rows, data, periodo, excluir_doc)
 		_marcar_licencas(rows, data)
 	return rows
+
+
+@frappe.whitelist()
+def get_vigilantes_faltas_rh(data, periodo=None, grupo_delegados=None, excluir_doc=None):
+	"""
+	Roster for the RH record type "Falta Administrativa": guards whose Categoria has
+	faltas_pelo_rh, who work on `data` (or are in Reserva, with no escala). Not filtered
+	by `periodo` — these are daytime staff and a Tarde turno has no sheet período of its
+	own. Annotated like the other rosters.
+	"""
+	frappe.only_for(PAPEIS_SALARIO)
+	params = {"data": data}
+	extra = ""
+	if grupo_delegados:
+		delegacoes = frappe.get_all(
+			"Grupo Delegados Item", filters={"parent": grupo_delegados}, pluck="delegacao",
+		)
+		if delegacoes:
+			params["delegacoes"] = tuple(delegacoes)
+			extra = "AND v.delegacao IN %(delegacoes)s"
+
+	linhas = frappe.db.sql(
+		f"""
+		SELECT v.name AS vigilante, v.nome_completo, v.mecanografico, v.delegacao, v.categoria,
+		       esc.posto, esc.turno, esc.regime, esc.periodo,
+		       COALESCE(esc.n_de_faltas, 1) AS n_de_faltas
+		FROM `tabVigilante` v
+		JOIN `tabCategoria Vigilante` cv ON cv.name = v.categoria AND cv.faltas_pelo_rh = 1
+		LEFT JOIN (
+			SELECT te.vigilante, te.posto, te.turno, te.regime,
+			       COALESCE(NULLIF(te.periodo, ''), t.periodo) AS periodo, rti.n_de_faltas
+			FROM `tabTabela De Escala De Vigilante` te
+			JOIN `tabEscala Do Vigilante` e ON e.name = te.parent AND e.estado = 'Activo'
+			JOIN `tabTurno` t ON t.name = te.turno AND IFNULL(t.e_folga, 0) = 0
+			LEFT JOIN `tabRegime Turno Item` rti ON rti.parent = te.regime AND rti.turno = te.turno
+			WHERE te.data = %(data)s
+		) esc ON esc.vigilante = v.name
+		WHERE (esc.vigilante IS NOT NULL OR v.status = 'Reserva')
+		{extra}
+		ORDER BY v.delegacao, v.nome_completo
+		""",
+		params,
+		as_dict=True,
+	)
+	rows = list({r.vigilante: r for r in linhas}.values())  # one per guard
+	_marcar_ja_registados(rows, data, periodo, excluir_doc)
+	_marcar_licencas(rows, data)
+	return rows
+
+
+@frappe.whitelist()
+def falta_rh_pede_subtipo():
+	"""Whether a Falta must say Normal/Vermelha (RH Normal can't read SIGOS Settings)."""
+	frappe.only_for(PAPEIS_SALARIO)
+	return int(frappe.db.get_single_value("SIGOS Settings", "faltas_normal_vermelha_activo") or 0)
 
 
 def _marcar_ja_registados(rows, data, periodo, excluir_doc=None):
@@ -1598,7 +1657,7 @@ def get_contexto_faltas(data, linhas):
 	- faltas_mes = SUBMITTED faltas accumulated this month up to `data`
 	  (same source as the Cumulativo de Faltas report and payroll).
 	"""
-	frappe.only_for(PAPEIS_INTERNOS)
+	frappe.only_for(PAPEIS_INTERNOS + ("RH Normal",))
 	import json
 	from frappe.utils import getdate
 	from sigos.utils import calcular_n_faltas, calcular_n_faltas_efetivo, calcular_faltas_vigilante
@@ -2562,9 +2621,11 @@ def resolver_metodo_faturacao(project):
 # ─── Salário base por contrato/regime ────────────────────────────────────────────
 
 @frappe.whitelist()
-def get_regime_salary(project, regime):
+def get_regime_salary(project, regime, categoria=None):
 	"""
-	Default base salary per vigilante for a regime under a contract (Project).
+	Default base salary per vigilante for a regime under a contract (Project): the
+	row of the guard's own categoria (e.g. TDU + ADC), else the regime's row without
+	categoria — same rule as the billing rates (sigos.contrato.procurar_tarifa).
 	Reads the project's per-regime table (salario_base column). Unlike the billing
 	rate there is no project-level fallback — a regime with no base returns 0, which
 	the apply action surfaces as 'ignorado'.
@@ -2572,15 +2633,21 @@ def get_regime_salary(project, regime):
 	frappe.only_for(PAPEIS_INTERNOS)
 	if not project or not regime:
 		return 0
-	return frappe.db.get_value(
-		"Project Regime Rate", {"parent": project, "regime": regime}, "salario_base"
-	) or 0
+	por_categoria = {
+		r.categoria or "": r.salario_base
+		for r in frappe.get_all(
+			"Project Regime Rate",
+			filters={"parent": project, "parenttype": "Project", "regime": regime},
+			fields=["categoria", "salario_base"],
+		)
+	}
+	return por_categoria.get(categoria or "") or por_categoria.get("") or 0
 
 
 def _resolver_salario_contrato(v, usar_categoria=True):
 	"""
 	Base salary from the contract/regime alone (no manual override): the
-	contract's per-regime salary, else — when `usar_categoria` — the guard's
+	contract's salary for the regime (+ categoria), else — when `usar_categoria` — the guard's
 	Categoria's own global default (Categoria Vigilante.salario_base —
 	contract-independent, for customers who don't price salary per Project) —
 	then floored at the Salário Mínimo Padrão (SIGOS Settings). Shared by
@@ -2595,7 +2662,7 @@ def _resolver_salario_contrato(v, usar_categoria=True):
 	user.
 	"""
 	from frappe.utils import flt
-	base = flt(get_regime_salary(v.get("projecto"), v.get("regime_do_vigilante")))
+	base = flt(get_regime_salary(v.get("projecto"), v.get("regime_do_vigilante"), v.get("categoria")))
 	if base <= 0 and usar_categoria and v.get("categoria"):
 		base = flt(frappe.db.get_value("Categoria Vigilante", v.get("categoria"), "salario_base")) or 0
 

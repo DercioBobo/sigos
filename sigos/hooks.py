@@ -56,7 +56,7 @@ fixtures = [
 	{
 		"dt": "Categoria Vigilante",
 		"filters": [["nome", "in", [
-			"Vigilante Normal", "Vigilante Armado", "Supervisor",
+			"Vigilante Normal", "Vigilante Armado", "Supervisor", "ADC", "Secretária",
 		]]],
 	},
 	{

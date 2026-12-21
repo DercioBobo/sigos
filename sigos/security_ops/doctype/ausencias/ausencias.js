@@ -27,9 +27,41 @@ const ACCAO_FIELD = {
 const ACCAO_LABEL = { "Substituto": "Substituto", "Dobra de Turno": "A dobrar", "Meia Dobra": "Meia dobra", "Adiantamento de Turno": "A adiantar", "Horas Extras": "Horas extras" };
 const PICKER_FIELDS = ["vigilante_substituto", "vigilante_a_dobrar", "vigilante_a_meia_dobra", "vigilante_a_adiantar", "vigilante_a_horas_extras"];
 
+// ─── Who registers what ───────────────────────────────────────────────────────
+// Falta Administrativa (guards whose Categoria has faltas_pelo_rh) is RH's; the other
+// types are Operações'. RH reads every sheet. The server enforces the same rule
+// (Ausencias._validar_papel_do_registo).
+const REGISTO_RH = "Falta Administrativa";
+let _rh_pede_subtipo = null;      // SIGOS Settings.faltas_normal_vermelha_activo (once per session)
+
+const _tem_papel = (...papeis) => papeis.some(p => (frappe.user_roles || []).includes(p));
+const _e_gestao  = () => _tem_papel("System Manager", "SIGOS Manager");
+const _e_rh      = () => _tem_papel("Aprovador RH", "RH Normal");
+const _so_rh     = () => _e_rh() && !_e_gestao()
+	&& !_tem_papel("Aprovador Operações", "Operações SIGOS", "SMV Integration");
+const _registo_rh = (frm) => frm.doc.tipo_de_registo === REGISTO_RH;
+
+function _pode_registar(frm) {
+	return _registo_rh(frm) ? (_e_gestao() || _e_rh()) : !_so_rh();
+}
+
+function _tipos_de_registo(frm) {
+	const tipos = _so_rh() ? [] : ["Normal", "Abandono de Posto", "Falta de Reserva"];
+	if (_e_gestao() || _e_rh()) tipos.push(REGISTO_RH);
+	const atual = frm.doc.tipo_de_registo || "Normal";
+	if (!tipos.includes(atual)) tipos.push(atual);  // reading someone else's sheet
+	return tipos.join("\n");
+}
+
 // ─── Main form events ─────────────────────────────────────────────────────────
 frappe.ui.form.on("Ausencias", {
 	onload(frm) {
+		// RH only has one type to register — start there.
+		if (frm.is_new() && _so_rh()) {
+			frm.doc.tipo_de_registo = REGISTO_RH;
+			frm.doc.periodo = "Manhã";
+		}
+		frm._ausd_era_rh = _registo_rh(frm);
 		// Pre-pick período from the clock (Manhã <12:00, Noite from 12:00). New docs only.
 		if (frm.is_new() && !frm.doc.periodo) frm.set_value("periodo", _periodo_automatico());
 		// Auto-pick the grupo too when there's only one site-wide — a customer with a
@@ -56,6 +88,14 @@ frappe.ui.form.on("Ausencias", {
 			.forEach(f => frm.set_df_property(f, "hidden", 1));
 
 		_aplicar_permissoes(frm);
+		// Someone else's record type: read-only, so no Gravar/Submeter button either.
+		if (frm.doc.docstatus === 0 && !_pode_registar(frm)) {
+			frm.disable_save();
+			frm._ausd_so_leitura = true;
+		} else if (frm._ausd_so_leitura) {
+			frm._ausd_so_leitura = false;
+			frm.enable_save();
+		}
 		_verificar_horario(frm);
 		_render_deck(frm);
 		_setup_substituto_query(frm);
@@ -71,7 +111,19 @@ frappe.ui.form.on("Ausencias", {
 	data(frm)            { _invalidar_cache(); _verificar_horario(frm); _render_deck(frm); _refresh_results(frm); },
 	periodo(frm)         { _invalidar_cache(); _verificar_horario(frm); _render_deck(frm); _refresh_results(frm); },
 	grupo_delegados(frm) { _invalidar_cache(); _render_deck(frm); _refresh_results(frm); },
-	tipo_de_registo(frm) { _invalidar_cache(); _render_deck(frm); _refresh_results(frm); },
+	tipo_de_registo(frm) {
+		// Período isn't asked for in RH's type; leaving it goes back to the clock's.
+		if (frm.is_new()) {
+			const era_rh = frm._ausd_era_rh;
+			frm._ausd_era_rh = _registo_rh(frm);
+			if (frm._ausd_era_rh !== !!era_rh) {
+				const p = frm._ausd_era_rh ? "Manhã" : _periodo_automatico();
+				frm.set_value("periodo", p);
+				frm._ausd_controls?.periodo?.set_value(p);
+			}
+		}
+		_invalidar_cache(); _verificar_horario(frm); _render_deck(frm); _refresh_results(frm);
+	},
 
 	before_save(frm) {
 		// Stamp the hora ONLY on actually-late saves — on-time docs keep it empty.
@@ -103,7 +155,7 @@ function _render_deck(frm) {
 	if (!w) return;
 
 	const locked = frm.doc.workflow_state === "Pendente De Aprovação";
-	const formEditable = frm.doc.docstatus !== 1 && !locked;
+	const formEditable = frm.doc.docstatus !== 1 && !locked && _pode_registar(frm);
 	const $deck = w.find("#sigos-aus-deck");
 	const docKey = frm.doc.name || "new";
 	// Falta context can change between documents (submitting one affects the next) —
@@ -115,11 +167,23 @@ function _render_deck(frm) {
 		|| $deck.attr("data-doc") !== docKey) {
 		_build_shell(frm, w, formEditable, locked);
 	}
+	w.find("[data-campo-periodo]").toggle(!_registo_rh(frm));
+	_carregar_pede_subtipo(frm, w, formEditable);
 	_reconcile_cards(frm, w, formEditable);
 	_fetch_contextos(frm, w);
 	_update_stats(frm, w);
 	_update_chip(frm, w);
 	_update_footer(frm, w);
+}
+
+// RH marks from this deck only, so it must offer the Subtipo when the site requires one.
+function _carregar_pede_subtipo(frm, w, formEditable) {
+	if (!formEditable || !_registo_rh(frm) || _rh_pede_subtipo !== null) return;
+	_rh_pede_subtipo = 0;
+	frappe.xcall("sigos.api.falta_rh_pede_subtipo").then(v => {
+		_rh_pede_subtipo = v ? 1 : 0;
+		if (_rh_pede_subtipo) (frm.doc.tabela_ausencia || []).forEach(r => _rerender_card(frm, w, r, formEditable));
+	});
 }
 
 function _build_shell(frm, w, formEditable, locked) {
@@ -132,7 +196,7 @@ function _build_shell(frm, w, formEditable, locked) {
 			</div>
 			<div class="ausd-controls">
 				<div class="ausd-field"><label>${__("Data")}</label><div id="ausd-ctrl-data"></div></div>
-				<div class="ausd-field"><label>${__("Período")}</label><div id="ausd-ctrl-periodo"></div></div>
+				<div class="ausd-field" data-campo-periodo><label>${__("Período")}</label><div id="ausd-ctrl-periodo"></div></div>
 				<div class="ausd-field"><label>${__("Grupo De Delegados")}</label><div id="ausd-ctrl-grupo"></div></div>
 				<div class="ausd-field"><label>${__("Tipo de Registo")}</label><div id="ausd-ctrl-tipo-registo"></div></div>
 			</div>
@@ -219,7 +283,7 @@ function _mount_header_controls(frm, w, formEditable) {
 
 	const c_tipo_registo = frappe.ui.form.make_control({
 		df: { fieldtype: "Select", fieldname: "tipo_de_registo",
-			options: "Normal\nAbandono de Posto\nFalta de Reserva", read_only: ro,
+			options: _tipos_de_registo(frm), read_only: ro,
 			onchange: () => {
 				const v = c_tipo_registo.get_value() || "Normal";
 				const atual = frm.doc.tipo_de_registo || "Normal";
@@ -265,8 +329,12 @@ function _ensure_roster(frm) {
 	if (!frm.doc.data || !frm.doc.periodo || !frm.doc.grupo_delegados) return Promise.resolve(null);
 	// Falta de Reserva: Reserva guards have no escala row for any day, so they need
 	// their own source — bench guards, not the day's schedule.
-	const metodo = frm.doc.tipo_de_registo === "Falta de Reserva"
-		? "sigos.api.get_vigilantes_reserva" : "sigos.api.get_vigilantes_da_escala";
+	// Falta Administrativa: only the guards whose faltas RH marks. The other rosters
+	// return them flagged (Vigilantes de Hoje still shows them), so drop them here.
+	const metodo = _registo_rh(frm) ? "sigos.api.get_vigilantes_faltas_rh"
+		: frm.doc.tipo_de_registo === "Falta de Reserva"
+			? "sigos.api.get_vigilantes_reserva" : "sigos.api.get_vigilantes_da_escala";
+	const do_rh = _registo_rh(frm);
 	return frappe.call({
 		method: metodo,
 		args: {
@@ -274,7 +342,11 @@ function _ensure_roster(frm) {
 			grupo_delegados: frm.doc.grupo_delegados || null,
 			excluir_doc: excluir_doc,
 		},
-	}).then(r => { _escala_cache = r.message || []; _escala_cache_key = key; return _escala_cache; });
+	}).then(r => {
+		_escala_cache = (r.message || []).filter(v => do_rh || !v.faltas_pelo_rh);
+		_escala_cache_key = key;
+		return _escala_cache;
+	});
 }
 
 function _refresh_results(frm) {
@@ -307,6 +379,8 @@ function _render_results(frm, w, filtro) {
 		if (!roster.length) {
 			const msg = frm.doc.tipo_de_registo === "Falta de Reserva"
 				? __("Sem vigilantes em Reserva neste grupo.")
+				: _registo_rh(frm)
+				? __("Ninguém com faltas marcadas pelo RH trabalha nesta data, neste grupo. Confirme a Categoria e a escala.")
 				: __("Sem escala para esta data/período.");
 			$res.html(`<div class="ausb-res-hint">${msg}</div>`);
 			return;
@@ -486,11 +560,17 @@ function _rerender_card(frm, w, row, formEditable) {
 	_render_badges(frm, $novo, row, _ctx_cache[`${row.vigilante}|${frm.doc.data}`]);
 }
 
+// Only RH's cards ask for the Subtipo (_rh_pede_subtipo is only loaded for them).
+function _falta_subtipo(row) {
+	return !!_rh_pede_subtipo && cur_frm && _registo_rh(cur_frm) && !row.subtipo_falta;
+}
+
 // A card is complete when its action doesn't need a replacement guard, or has one.
 function _card_completa(row) {
 	const campo = ACCAO_FIELD[row.proxima_accao];
 	if (campo && !row[campo]) return false;
 	if (row.tipo_de_ausencia === "Abandono de Posto" && !row.jutificativo) return false;
+	if (_falta_subtipo(row)) return false;
 	return true;
 }
 
@@ -509,6 +589,7 @@ function _confirmar_card(frm, w, row) {
 		$c.find("[data-hint-inc]")
 			.text(falta_motivo && !(campo && !row[campo])
 				? __("Falta preencher o Motivo do Abandono de Posto.")
+				: _falta_subtipo(row) ? __("Falta escolher o Subtipo (Normal ou Vermelha).")
 				: __("Falta escolher o vigilante para a acção \"{0}\".", [row.proxima_accao]))
 			.show();
 		return false;
@@ -590,7 +671,11 @@ function _card_aberta(frm, w, row) {
 				</div>
 				<div class="ausb-inline">
 					<label class="ausb-f"><span>${__("Justificação")}</span><div class="ausb-justif" data-justif></div></label>
-					${row.tipo_de_ausencia === "Falta de Reserva" ? "" : `
+					${_registo_rh(frm) && _rh_pede_subtipo ? `
+					<label class="ausb-f"><span>${__("Subtipo")}</span>
+						<select class="ausb-sel" data-f="subtipo_falta">${["", "Normal", "Vermelha"].map(s =>
+							`<option value="${s}" ${(row.subtipo_falta || "") === s ? "selected" : ""}>${s}</option>`).join("")}</select></label>` : ""}
+					${row.tipo_de_ausencia === "Falta de Reserva" || _registo_rh(frm) ? "" : `
 					<label class="ausb-f"><span>${__("Acção")}</span>
 						<select class="ausb-sel" data-f="proxima_accao">${accaoOpts}</select></label>`}
 				</div>
@@ -637,6 +722,10 @@ function _card_aberta(frm, w, row) {
 		if (row.jutificativo) cm.set_value(row.jutificativo);
 	}
 
+	$card.find('[data-f="subtipo_falta"]').on("change", function () {
+		frappe.model.set_value(row.doctype, row.name, "subtipo_falta", this.value || null);
+		if (_card_completa(row)) { $card.removeClass("is-incompleta"); $card.find("[data-hint-inc]").hide(); }
+	});
 	$card.find('[data-f="proxima_accao"]').on("change", function () {
 		const accao = this.value;
 		// changing the action clears any previously chosen replacement guard
@@ -822,7 +911,7 @@ function _update_stats(frm, w) {
 		adiant ? tile(adiant, __("adiantam."),   "t-adi") : "",
 		horasExtras ? tile(horasExtras, __("horas extras"), "t-he") : "",
 	].join("");
-	const warn = (_atraso_estado === "tardia" && frm.doc.docstatus !== 1)
+	const warn = (_atraso_estado === "tardia" && frm.doc.docstatus !== 1 && _pode_registar(frm))
 		? `<div class="ausd-warn">${__("Submissão fora do horário — preencha o <b>Motivo do Atraso</b> abaixo antes de gravar.")}</div>` : "";
 	w.find("[data-ausd-stats]").html((rows.length ? `<div class="ausd-tiles">${tiles}</div>` : "") + warn);
 	// Every mutation path lands here — keep the footer CTA label (Gravar/Submeter) in step.
@@ -837,6 +926,7 @@ function _update_chip(frm, w) {
 	if (submitted)                        chip = `<span class="ausd-chip ausd-chip-ok">${__("Submetida")}</span>`;
 	else if (locked)                      chip = `<span class="ausd-chip ausd-chip-lock">${__("Pendente de Aprovação")}</span>`;
 	else if (!ready)                      chip = `<span class="ausd-chip ausd-chip-wait">${__("Defina data, período e grupo")}</span>`;
+	else if (_registo_rh(frm))            chip = `<span class="ausd-chip ausd-chip-ok">${__("Registo do RH")}</span>`;
 	else if (_atraso_estado === "tardia") chip = `<span class="ausd-chip ausd-chip-late">${__("Submissão tardia")}</span>`;
 	else if (_atraso_estado === "ok" && _atraso_restam != null && _atraso_restam <= 30)
 		chip = `<span class="ausd-chip ausd-chip-soon">${__("Faltam {0} min", [_atraso_restam])}</span>`;
@@ -850,7 +940,7 @@ function _update_footer(frm, w) {
 	if (!$f.length) return;
 
 	const locked = frm.doc.workflow_state === "Pendente De Aprovação";
-	const tardia = _atraso_estado === "tardia" && frm.doc.docstatus === 0 && !locked;
+	const tardia = _atraso_estado === "tardia" && frm.doc.docstatus === 0 && !locked && _pode_registar(frm);
 	const mostrar = _mostrar_cta(frm);
 	const sig = `${frm.doc.docstatus}|${locked}|${tardia}|${mostrar}`;
 
@@ -902,6 +992,9 @@ function _tem_workflow(frm) {
 // With a workflow attached, the CTA only ever saves the Rascunho draft — once
 // the doc is clean there's nothing more it can do, so it's hidden entirely.
 function _mostrar_cta(frm) {
+	if (!_pode_registar(frm)) return false;
+	// RH Normal prepares the sheet; submitting takes the submit permission.
+	if (!frm.is_new() && !frm.is_dirty() && !frm.perm[0]?.submit) return false;
 	if (_tem_workflow(frm)) return frm.is_new() || frm.is_dirty();
 	return true;
 }
@@ -937,7 +1030,7 @@ function _turno_chip(turno, periodo) {
 // ─── Late-submission rule (live — re-run by a 30s timer while the form is open) ─
 function _verificar_horario(frm) {
 	const padrao = { "Manhã": "09:30:00", "Noite": "18:30:00" };
-	const limite_padrao = padrao[frm.doc.periodo];
+	const limite_padrao = _registo_rh(frm) ? null : padrao[frm.doc.periodo];  // no cutoff for RH
 	if (!limite_padrao) {
 		_atraso_estado = null;
 		_atraso_restam = null;

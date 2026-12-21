@@ -44,3 +44,4 @@ sigos.patches.enquadramento_legal_infracoes
 sigos.patches.zerar_vagas_postos_inactivos
 sigos.patches.backfill_employee_salario_actual
 sigos.patches.ausencia_administrativa_para_folha
+sigos.patches.categorias_faltas_pelo_rh

@@ -4,7 +4,14 @@ from frappe.model.document import Document
 from frappe.model.naming import make_autoname
 from sigos.utils import calcular_n_faltas_efetivo
 
-TIPOS_DE_REGISTO_ESPECIAIS = ("Abandono de Posto", "Falta de Reserva")
+# RH's own record type: guards whose Categoria has `faltas_pelo_rh` (ADC, Secretária…).
+# Its rows are plain "Falta" rows, so payroll, abandono and reports count them as usual.
+REGISTO_RH = "Falta Administrativa"
+TIPOS_DE_REGISTO_ESPECIAIS = ("Abandono de Posto", "Falta de Reserva", REGISTO_RH)
+
+PAPEIS_GESTAO = {"System Manager", "SIGOS Manager"}
+PAPEIS_RH = {"Aprovador RH", "RH Normal"}
+PAPEIS_OPERACOES = {"Aprovador Operações", "Operações SIGOS", "SMV Integration"}
 
 
 def _agora_local():
@@ -35,6 +42,8 @@ class Ausencias(Document):
 		# filed independently of (and possibly alongside) the normal roster sheet for
 		# the same data/período/grupo — so it can't share that sheet's name, and gets
 		# its own series instead.
+		if self.tipo_de_registo == REGISTO_RH and not self.periodo:
+			self.periodo = "Manhã"  # daytime staff — the deck doesn't ask for it
 		if not (self.data and self.periodo and self.grupo_delegados):
 			frappe.throw(
 				_("Defina <b>Data</b>, <b>Período</b> e <b>Grupo De Delegados</b> antes de gravar.")
@@ -43,13 +52,17 @@ class Ausencias(Document):
 			self.name = make_autoname("AUS-ABD-.YY.-.##")
 		elif self.tipo_de_registo == "Falta de Reserva":
 			self.name = make_autoname("AUS-RES-.YY.-.##")
+		elif self.tipo_de_registo == REGISTO_RH:
+			self.name = make_autoname("AUS-ADM-.YY.-.##")
 		else:
 			self.name = f"{self.periodo}-{self.data}-{self.grupo_delegados}"
 
 	def validate(self):
+		self._validar_papel_do_registo()
 		self._validar_campos_imutaveis()
 		self._validar_unicidade()
 		self._validar_grupo_delegacao()
+		self._validar_faltas_pelo_rh()
 		self._validar_duplicados_na_tabela()
 		self._validar_vigilante_em_outro_doc()
 		self._validar_periodo_sem_registo()
@@ -110,6 +123,52 @@ class Ausencias(Document):
 						row.nome_do_vigilante or row.vigilante, row.proxima_accao, quando), self)
 
 	# ─── Validation ────────────────────────────────────────────────────────────
+
+	def _validar_papel_do_registo(self):
+		"""Falta Administrativa is RH's; every other type is Operações'. RH can read all
+		of them, but its write permission on this doctype is only for its own type."""
+		papeis = set(frappe.get_roles())
+		if papeis & PAPEIS_GESTAO:
+			return
+		if self.tipo_de_registo == REGISTO_RH:
+			if not papeis & PAPEIS_RH:
+				frappe.throw(
+					_("Só o RH pode registar uma <b>{0}</b>.").format(REGISTO_RH),
+					frappe.PermissionError, title=_("Registo do RH"),
+				)
+		elif papeis & PAPEIS_RH and not papeis & PAPEIS_OPERACOES:
+			frappe.throw(
+				_("O RH só pode registar o tipo <b>{0}</b> — as outras folhas são das Operações.").format(
+					REGISTO_RH),
+				frappe.PermissionError, title=_("Registo das Operações"),
+			)
+
+	def _validar_faltas_pelo_rh(self):
+		"""Guards whose Categoria has faltas_pelo_rh go on RH's record type, and only
+		they do. Holds for every path (deck, Vigilantes de Hoje, SMV)."""
+		vigs = [r.vigilante for r in self.tabela_ausencia or [] if r.vigilante]
+		if not vigs:
+			return
+		do_rh = set(frappe.db.sql(
+			"""
+			SELECT v.name FROM `tabVigilante` v
+			JOIN `tabCategoria Vigilante` c ON c.name = v.categoria
+			WHERE v.name IN %(vigs)s AND c.faltas_pelo_rh = 1
+			""",
+			{"vigs": tuple(vigs)}, pluck=True,
+		))
+		e_registo_rh = self.tipo_de_registo == REGISTO_RH
+		for i, row in enumerate(self.tabela_ausencia or [], start=1):
+			if not row.vigilante or (row.vigilante in do_rh) == e_registo_rh:
+				continue
+			nome = row.nome_do_vigilante or row.vigilante
+			if e_registo_rh:
+				msg = _("Linha {0}: as faltas de <b>{1}</b> são marcadas pelas Operações — a sua "
+				        "Categoria não tem <b>Faltas Marcadas pelo RH</b>.").format(i, nome)
+			else:
+				msg = _("Linha {0}: as faltas de <b>{1}</b> são marcadas pelo RH, no tipo de "
+				        "registo <b>{2}</b>.").format(i, nome, REGISTO_RH)
+			frappe.throw(msg, title=_("Tipo de Registo Errado"))
 
 	def _validar_campos_imutaveis(self):
 		"""data/periodo/grupo are the doc's identity (they ARE the name) — locked after
@@ -288,11 +347,12 @@ class Ausencias(Document):
 		de Reserva has no such requirement."""
 		if self.tipo_de_registo not in TIPOS_DE_REGISTO_ESPECIAIS:
 			return
+		esperado = "Falta" if self.tipo_de_registo == REGISTO_RH else self.tipo_de_registo
 		for i, row in enumerate(self.tabela_ausencia or [], start=1):
-			if row.tipo_de_ausencia != self.tipo_de_registo:
+			if row.tipo_de_ausencia != esperado:
 				frappe.throw(
 					_("Linha {0}: o Tipo de Ausência deve ser <b>{1}</b> "
-					  "neste tipo de registo.").format(i, self.tipo_de_registo)
+					  "neste tipo de registo.").format(i, esperado)
 				)
 			if self.tipo_de_registo == "Abandono de Posto" and not row.jutificativo:
 				frappe.throw(
@@ -471,6 +531,9 @@ class Ausencias(Document):
 		Time is evaluated in Africa/Maputo (see _agora_local) so the server and the
 		deck's live chip never disagree because of a misconfigured site time zone.
 		"""
+		if self.tipo_de_registo == REGISTO_RH:
+			return  # the cutoff is about shift handover, RH registers after the fact
+
 		if self.motivo_atraso:
 			if not self.hora_submissao_tardia:
 				self.hora_submissao_tardia = _agora_local().strftime("%H:%M:%S")
