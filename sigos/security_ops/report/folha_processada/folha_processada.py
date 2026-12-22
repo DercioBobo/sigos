@@ -12,6 +12,11 @@ Component columns (earn_*/ded_*) are only shown when at least one row actually
 carries a non-zero value for them — an all-zero component (e.g. a Salary
 Component every employee has on the structure but nobody triggered this month)
 would just clutter the sheet.
+
+Cliente / Grupo de Cliente / Projecto filter on the SLIP's own project (and that
+project's customer) — what was actually processed, same as the File (bank) report —
+never on the Employee's current custom_cliente/custom_project mirrors: a stale or
+empty mirror (or a guard moved since) would otherwise hide a slip that was paid.
 """
 
 import frappe
@@ -25,8 +30,21 @@ def execute(filters=None):
 	if not filters.get("start_date") or not filters.get("end_date"):
 		frappe.throw(_("Indique o Início e o Fim do período."))
 
-	funcionarios = _resolver_funcionarios(filters)
-	slips = _buscar_slips(funcionarios, filters.start_date, filters.end_date)
+	projectos = _projectos_permitidos(filters)
+	if projectos is not None and not projectos:
+		return _columns([], []), []
+
+	filtros_emp = frappe._dict(filters)
+	for k in ("cliente", "customer_group", "project"):
+		filtros_emp.pop(k, None)
+	funcionarios = _resolver_funcionarios(filtros_emp)
+	slips = _buscar_slips(funcionarios, filters.start_date, filters.end_date, projectos)
+	cliente_do_projecto = dict(frappe.get_all(
+		"Project",
+		filters={"name": ["in", list({s.custom_projecto for s in slips.values() if s.custom_projecto})]},
+		fields=["name", "customer"],
+		as_list=True,
+	)) if slips else {}
 
 	data = []
 	for emp in funcionarios:
@@ -41,7 +59,8 @@ def execute(filters=None):
 			"vigilante": emp.custom_vigilante,
 			"delegacao": emp.custom_delegacao,
 			"posto": emp.custom_posto,
-			"cliente": emp.custom_cliente,
+			"projecto": slip.custom_projecto,
+			"cliente": cliente_do_projecto.get(slip.custom_projecto) or emp.custom_cliente,
 			"base": slip.base or 0,
 			"faltas": slip.custom_faltas_no_mes or 0,
 			"faltas_nao_justificadas": slip.custom_faltas_nao_justificadas or 0,
@@ -60,7 +79,27 @@ def execute(filters=None):
 
 # ─── Real Salary Slip lookup ───────────────────────────────────────────────────
 
-def _buscar_slips(funcionarios, start_date, end_date):
+def _projectos_permitidos(filters):
+	"""Projects a slip's custom_projecto must be in, from the Projecto / Cliente /
+	Grupo de Cliente filters (all must agree). None = no restriction."""
+	if not (filters.get("project") or filters.get("cliente") or filters.get("customer_group")):
+		return None
+	proj_filters = {}
+	if filters.get("project"):
+		proj_filters["name"] = filters.project
+	if filters.get("cliente"):
+		proj_filters["customer"] = filters.cliente
+	if filters.get("customer_group"):
+		clientes = frappe.get_all("Customer", filters={"customer_group": filters.customer_group}, pluck="name")
+		if not clientes:
+			return []
+		if filters.get("cliente") and filters.cliente not in clientes:
+			return []
+		proj_filters.setdefault("customer", ["in", clientes])
+	return frappe.get_all("Project", filters=proj_filters, pluck="name")
+
+
+def _buscar_slips(funcionarios, start_date, end_date, projectos=None):
 	"""Latest submitted Salary Slip overlapping the period, per employee — same
 	overlap check salary_slip_hooks.py's own guard uses, so this finds exactly
 	the slip a real payroll run for this period would have produced."""
@@ -68,16 +107,19 @@ def _buscar_slips(funcionarios, start_date, end_date):
 	if not emp_names:
 		return {}
 
+	slip_filters = {
+		"employee": ["in", emp_names],
+		"docstatus": 1,
+		"start_date": ["<=", end_date],
+		"end_date": [">=", start_date],
+	}
+	if projectos is not None:
+		slip_filters["custom_projecto"] = ["in", projectos]
 	slips = frappe.get_all(
 		"Salary Slip",
-		filters={
-			"employee": ["in", emp_names],
-			"docstatus": 1,
-			"start_date": ["<=", end_date],
-			"end_date": [">=", start_date],
-		},
+		filters=slip_filters,
 		fields=[
-			"name", "employee", "salary_structure", "gross_pay", "total_deduction", "net_pay",
+			"name", "employee", "salary_structure", "custom_projecto", "gross_pay", "total_deduction", "net_pay",
 			"custom_faltas_no_mes", "custom_faltas_nao_justificadas", "custom_dias_trabalhados",
 		],
 		order_by="end_date desc",
@@ -162,6 +204,7 @@ def _columns(earning_cols, deduction_cols):
 		{"label": _("Vigilante"), "fieldname": "vigilante", "fieldtype": "Link", "options": "Vigilante", "width": 110},
 		{"label": _("Delegação"), "fieldname": "delegacao", "fieldtype": "Link", "options": "Delegacao", "width": 120},
 		{"label": _("Posto"), "fieldname": "posto", "fieldtype": "Link", "options": "Posto De Vigilancia", "width": 150},
+		{"label": _("Projecto"), "fieldname": "projecto", "fieldtype": "Link", "options": "Project", "width": 130},
 		{"label": _("Cliente"), "fieldname": "cliente", "fieldtype": "Link", "options": "Customer", "width": 130},
 		{"label": _("Salário Base"), "fieldname": "base", "fieldtype": "Currency", "width": 110},
 		{"label": _("Faltas"), "fieldname": "faltas", "fieldtype": "Int", "width": 80},

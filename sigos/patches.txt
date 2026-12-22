@@ -48,4 +48,5 @@ sigos.patches.categorias_faltas_pelo_rh
 sigos.patches.retirar_faltas_pelo_rh_das_escalas
 sigos.patches.ressincronizar_salario_actual_employee
 sigos.patches.demissao_tipo_e_nome
+sigos.patches.ressincronizar_cliente_projecto_employee
 sigos.patches.backfill_outras_deducoes_projecto_cliente

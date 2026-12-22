@@ -208,6 +208,20 @@ class PostoDeVigilancia(Document):
 		for v in vigs:
 			frappe.db.set_value("Vigilante", v, valores, update_modified=False)
 
+		# db.set_value skips Vigilante.on_update, so sync.vigilante_to_employee never
+		# runs — mirror the same fields onto the Employee here, or its custom_cliente /
+		# custom_project go stale and every Employee-filtered payroll view (Payroll
+		# Entry, Previsão/Folha Processada) silently drops these guards.
+		if "cliente" in valores and vigs:
+			mirror = {"custom_cliente": self.cliente or None, "custom_project": self.project or None}
+			funcionarios = frappe.get_all(
+				"Vigilante",
+				filters={"name": ["in", vigs], "funcionario": ["is", "set"]},
+				pluck="funcionario",
+			)
+			for f in funcionarios:
+				frappe.db.set_value("Employee", f, mirror, update_modified=False)
+
 		escalas = frappe.get_all(
 			"Escala Do Vigilante", filters={"posto_de_vigilancia": self.name}, pluck="name"
 		)
