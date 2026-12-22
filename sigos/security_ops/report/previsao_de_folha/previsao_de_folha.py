@@ -142,7 +142,7 @@ def _resolver_funcionarios(filters):
 		"Employee",
 		filters=emp_filters,
 		fields=[
-			"name", "employee_name", "company",
+			"name", "employee_name", "company", "custom_mecanografico",
 			"custom_vigilante", "custom_delegacao", "custom_posto", "custom_cliente",
 			"custom_categoria",
 		],

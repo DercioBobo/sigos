@@ -14,6 +14,8 @@
   "col_break_1",
   "funcionario",
   "funcionario_nome",
+  "projecto",
+  "cliente",
   "salario_base",
   "sec_val",
   "tipo_de_pagamento",
@@ -77,6 +79,24 @@
    "fetch_from": "funcionario.employee_name",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "projecto",
+   "fieldtype": "Link",
+   "label": "Projecto",
+   "options": "Project",
+   "fetch_from": "funcionario.custom_project",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "cliente",
+   "fieldtype": "Link",
+   "label": "Cliente",
+   "options": "Customer",
+   "fetch_from": "funcionario.custom_cliente",
+   "read_only": 1,
+   "in_standard_filter": 1
   },
   {
    "fieldname": "salario_base",
@@ -170,7 +190,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-06-02 00:00:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Payroll Ext",
  "name": "Outras Deducoes",

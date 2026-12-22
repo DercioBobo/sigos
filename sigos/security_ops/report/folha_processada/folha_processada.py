@@ -36,6 +36,7 @@ def execute(filters=None):
 
 		data.append({
 			"employee": emp.name,
+			"mecanografico": emp.custom_mecanografico,
 			"employee_name": emp.employee_name,
 			"vigilante": emp.custom_vigilante,
 			"delegacao": emp.custom_delegacao,
@@ -156,6 +157,7 @@ def _columns(earning_cols, deduction_cols):
 	}
 	return [
 		{"label": _("Funcionário"), "fieldname": "employee", "fieldtype": "Link", "options": "Employee", "width": 110},
+		{"label": _("Mecanográfico"), "fieldname": "mecanografico", "fieldtype": "Data", "width": 110},
 		{"label": _("Nome"), "fieldname": "employee_name", "fieldtype": "Data", "width": 180},
 		{"label": _("Vigilante"), "fieldname": "vigilante", "fieldtype": "Link", "options": "Vigilante", "width": 110},
 		{"label": _("Delegação"), "fieldname": "delegacao", "fieldtype": "Link", "options": "Delegacao", "width": 120},
