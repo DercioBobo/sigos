@@ -118,7 +118,9 @@ def get_administrativos(data, excluir=None):
 	rows = frappe.get_all(
 		"Employee",
 		filters={"status": "Active", "custom_vigilante": ["is", "not set"]},
-		fields=["name", "employee_name", "employee_number", "department", "designation"],
+		# SIGOS keeps the número mecanográfico in custom_mecanografico (sigos.mecanografico),
+		# not HRMS's employee_number — aliased so the deck JS keeps reading employee_number.
+		fields=["name", "employee_name", "custom_mecanografico as employee_number", "department", "designation"],
 		order_by="department asc, employee_name asc",
 		limit_page_length=0,
 	)

@@ -570,6 +570,93 @@ def _sincronizar(nome, params):
 	return _("Employee {0}").format(_(actual))
 
 
+@verificacao("employee_espelho", "rh", "Employee diferente do Vigilante", CRITICO, RH,
+	"Cliente, projecto, posto, delegação, categoria, regime… do Employee não batem com o "
+	"Vigilante: a folha filtrada por cliente/projecto deixa estes funcionários de fora. "
+	"Reparado automaticamente todas as noites.")
+def employee_espelho():
+	from sigos.sync import employees_dessincronizados
+	difs = employees_dessincronizados()
+	if not difs:
+		return []
+	out = []
+	for v in _vigilantes({"name": ["in", list(difs)]}):
+		detalhe = "; ".join(
+			_("{0}: {1} → {2}").format(vf, b or "—", a or "—") for vf, _ef, a, b in difs[v.name])
+		out.append(_lv(v, detalhe))
+	return out
+
+
+@correcao("employee_espelho", "sincronizar", "Sincronizar", RH)
+def _sincronizar_espelho(nome, params):
+	from sigos.sync import reparar_employees
+	reparar_employees([nome])
+	return _("Employee actualizado")
+
+
+@verificacao("dados_pessoais_diferentes", "rh", "Dados pessoais diferentes (Vigilante ↔ Employee)", AVISO, RH,
+	"Mecanográfico, NIB, conta, banco, NUIT, INSS… diferentes entre o Vigilante e o Employee. "
+	"O ficheiro do banco (File) usa o NIB do Employee. Não é corrigido sozinho: escolha o lado certo. "
+	"Desliga-se em SIGOS Settings › Sistema › Sincronização.")
+def dados_pessoais_diferentes():
+	from frappe.utils import cint
+	from sigos.sync import dados_pessoais_diferentes as difs_pessoais, definicao
+	if not cint(definicao("verificar_dados_pessoais", 1)):
+		return []
+	difs = difs_pessoais()
+	if not difs:
+		return []
+	out = []
+	for v in _vigilantes({"name": ["in", list(difs)]}):
+		detalhe = "; ".join(
+			_("{0}: Vigilante {1} · Employee {2}").format(vf, a or "—", b or "—") for vf, _ef, a, b in difs[v.name])
+		out.append(_lv(v, detalhe))
+	return out
+
+
+@correcao("dados_pessoais_diferentes", "usar_vigilante", "Usar o Vigilante", RH,
+	confirmar="Os valores do Vigilante substituem os do Employee.")
+def _pessoais_do_vigilante(nome, params):
+	from sigos.sync import copiar_dados_pessoais
+	return _("{0} campo(s) copiado(s) para o Employee").format(copiar_dados_pessoais(nome, "Vigilante"))
+
+
+@correcao("dados_pessoais_diferentes", "usar_employee", "Usar o Employee", RH,
+	confirmar="Os valores do Employee substituem os do Vigilante.")
+def _pessoais_do_employee(nome, params):
+	from sigos.sync import copiar_dados_pessoais
+	return _("{0} campo(s) copiado(s) para o Vigilante").format(copiar_dados_pessoais(nome, "Employee"))
+
+
+@verificacao("cliente_fora_do_contrato", "operacoes", "Cliente diferente do contrato", CRITICO, OPS,
+	"Posto, Vigilante ou Escala com um cliente que não é o do seu Projecto (contrato). "
+	"Reparado automaticamente todas as noites.")
+def cliente_fora_do_contrato():
+	from sigos.sync import clientes_fora_do_contrato
+	return [
+		linha(dt, name, name, name, _("{0}: {1} → {2} (do contrato)").format(
+			_(dt), actual or "—", esperado or "—"))
+		for dt, name, _campo, actual, esperado in clientes_fora_do_contrato()
+	]
+
+
+@correcao("cliente_fora_do_contrato", "alinhar", "Alinhar ao contrato", OPS)
+def _alinhar_cliente(nome, params):
+	from sigos.sync import alinhar_clientes_ao_contrato
+	projecto = None
+	if frappe.db.exists("Posto De Vigilancia", nome):
+		projecto = frappe.db.get_value("Posto De Vigilancia", nome, "project")
+	elif frappe.db.exists("Vigilante", nome):
+		projecto = frappe.db.get_value("Vigilante", nome, "projecto")
+	elif frappe.db.exists("Escala Do Vigilante", nome):
+		posto = frappe.db.get_value("Escala Do Vigilante", nome, "posto_de_vigilancia")
+		projecto = posto and frappe.db.get_value("Posto De Vigilancia", posto, "project")
+	if not projecto:
+		frappe.throw(_("{0} não tem contrato.").format(nome))
+	alinhar_clientes_ao_contrato([projecto])
+	return _("Alinhado ao contrato {0}").format(projecto)
+
+
 _PEDIDOS_RH = (
 	("Justificacao De Faltas", "funcionario"),
 	("Outras Deducoes", "funcionario_nome"),

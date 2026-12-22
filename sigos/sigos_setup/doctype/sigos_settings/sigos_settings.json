@@ -108,6 +108,12 @@
   "col_ss_sis1",
   "aprovador_rh",
   "aprovador_operacoes",
+  "sec_ss_sync",
+  "projecto_da_folha",
+  "actualizar_ssa_ao_mudar_contrato",
+  "col_ss_sync",
+  "reparacao_diaria_sincronizacao",
+  "verificar_dados_pessoais",
   "tab_ss_custom",
   "personalizacao_activa",
   "sec_ss_custom",
@@ -755,6 +761,44 @@
    "description": "Padrão: Aprovador Operações."
   },
   {
+   "fieldname": "sec_ss_sync",
+   "fieldtype": "Section Break",
+   "label": "Sincronização (Contrato / Vigilante / Employee)"
+  },
+  {
+   "fieldname": "projecto_da_folha",
+   "fieldtype": "Select",
+   "label": "Projecto da Folha vem de",
+   "options": "Vigilante\nEstrutura Salarial",
+   "default": "Vigilante",
+   "description": "Que contrato (Projecto) fica gravado em cada Salary Slip — é o que File, Folha Processada e Faturação usam para saber o cliente. Vigilante: o projecto actual do vigilante no processamento (recomendado). Estrutura Salarial: o da Salary Structure Assignment em vigor (comportamento antigo; pode ficar no contrato anterior se o salário não mudou)."
+  },
+  {
+   "fieldname": "actualizar_ssa_ao_mudar_contrato",
+   "fieldtype": "Check",
+   "label": "Actualizar a Estrutura Salarial ao mudar de contrato",
+   "default": "1",
+   "description": "Quando o vigilante muda de projecto/cliente sem mudar de salário, actualiza o Projecto e Cliente da Salary Structure Assignment activa (sem criar nova)."
+  },
+  {
+   "fieldname": "col_ss_sync",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reparacao_diaria_sincronizacao",
+   "fieldtype": "Check",
+   "label": "Reparação diária automática",
+   "default": "1",
+   "description": "Todas as noites alinha o cliente de Postos/Vigilantes/Escalas ao contrato e copia os dados operacionais do Vigilante para o Employee. Cada reparação fica no Error Log (SIGOS Sync)."
+  },
+  {
+   "fieldname": "verificar_dados_pessoais",
+   "fieldtype": "Check",
+   "label": "Verificar dados pessoais Vigilante ↔ Employee",
+   "default": "1",
+   "description": "Saúde SIGOS assinala mecanográfico, NIB, conta, banco, NUIT, INSS… diferentes entre Vigilante e Employee. Nunca corrige sozinho: escolhe-se o lado certo."
+  },
+  {
    "fieldname": "tab_ss_custom",
    "fieldtype": "Tab Break",
    "label": "Personalização de Cliente"
@@ -1001,7 +1045,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-22 01:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "SIGOS Setup",
  "name": "SIGOS Settings",

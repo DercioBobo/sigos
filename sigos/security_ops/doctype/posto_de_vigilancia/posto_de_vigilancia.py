@@ -212,15 +212,10 @@ class PostoDeVigilancia(Document):
 		# runs — mirror the same fields onto the Employee here, or its custom_cliente /
 		# custom_project go stale and every Employee-filtered payroll view (Payroll
 		# Entry, Previsão/Folha Processada) silently drops these guards.
-		if "cliente" in valores and vigs:
-			mirror = {"custom_cliente": self.cliente or None, "custom_project": self.project or None}
-			funcionarios = frappe.get_all(
-				"Vigilante",
-				filters={"name": ["in", vigs], "funcionario": ["is", "set"]},
-				pluck="funcionario",
-			)
-			for f in funcionarios:
-				frappe.db.set_value("Employee", f, mirror, update_modified=False)
+		if vigs:
+			from sigos.sync import actualizar_ssa_contrato, reparar_employees
+			reparar_employees(vigs)
+			actualizar_ssa_contrato(vigs)  # same salary, new contract → SSA follows
 
 		escalas = frappe.get_all(
 			"Escala Do Vigilante", filters={"posto_de_vigilancia": self.name}, pluck="name"

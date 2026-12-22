@@ -117,6 +117,8 @@ doc_events = {
 	"Project": {
 		"before_insert": "sigos.contract_naming.project_before_insert",
 		"validate": "sigos.contrato.project_validate",
+		# customer/name change → Postos, Vigilantes, Escalas, Employees (live chain only)
+		"on_update": "sigos.sync.project_on_update",
 	},
 	"Sales Invoice": {
 		"validate": ["sigos.faturacao.sales_invoice_po", "sigos.faturacao.sales_invoice_validate"],

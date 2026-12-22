@@ -11,7 +11,15 @@ def daily():
 	_fechar_coberturas_expiradas()
 	_verificar_abandonos()
 	_processos_disciplinares()
+	_reparar_sincronizacao()
 	_saude()
+
+
+def _reparar_sincronizacao():
+	"""Safety net: realign contract clients + Employee mirrors that some write path
+	skipped (see sigos.sync.reparar_tudo). Runs before _saude so the page is fresh."""
+	from sigos.sync import reparar_tudo
+	reparar_tudo()
 
 
 def _saude():

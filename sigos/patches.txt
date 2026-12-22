@@ -50,3 +50,5 @@ sigos.patches.ressincronizar_salario_actual_employee
 sigos.patches.demissao_tipo_e_nome
 sigos.patches.ressincronizar_cliente_projecto_employee
 sigos.patches.backfill_outras_deducoes_projecto_cliente
+sigos.patches.sincronizar_cadeia_contrato
+sigos.patches.ausencia_administrativa_mecanografico

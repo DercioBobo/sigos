@@ -195,26 +195,35 @@ def before_validate(doc, method):
 def _resolve_projecto(doc):
 	"""
 	The slip's custom_projecto has no fetch_from (the Employee carries no project),
-	so derive it when empty: prefer the SSA actually applied to this slip (the
-	contract in force), falling back to the guard's current Vigilante.projecto.
-	Without this the project subsídios below never get appended.
+	so derive it when empty. It is what File, Folha Processada and billing use to
+	know the client, so the source is a setting (SIGOS Settings.projecto_da_folha):
+	  - Vigilante (default): the guard's projecto at processing time, falling back
+	    to the SSA in force (a guard in Reserva has no projecto of their own).
+	  - Estrutura Salarial: the SSA in force first (old behaviour) — it only follows
+	    a contract change when sync.actualizar_ssa_contrato is on.
+	Without a projecto the project subsídios below never get appended.
 	"""
 	if doc.custom_projecto:
 		return
 	try:
-		if doc.salary_structure and doc.employee:
-			proj = frappe.db.get_value(
-				"Salary Structure Assignment",
-				{"employee": doc.employee, "salary_structure": doc.salary_structure, "docstatus": 1},
-				"custom_project",
-			)
-			if proj:
-				doc.custom_projecto = proj
-				return
-		if doc.custom_vigilante:
-			doc.custom_projecto = frappe.db.get_value(
-				"Vigilante", doc.custom_vigilante, "projecto"
-			)
+		from sigos.sync import definicao
+		do_vigilante = lambda: doc.custom_vigilante and frappe.db.get_value(
+			"Vigilante", doc.custom_vigilante, "projecto")
+
+		def da_ssa():
+			if not (doc.salary_structure and doc.employee):
+				return None
+			filtros = {"employee": doc.employee, "salary_structure": doc.salary_structure, "docstatus": 1}
+			if doc.end_date:
+				filtros["from_date"] = ["<=", doc.end_date]
+			ssa = frappe.get_all("Salary Structure Assignment", filters=filtros,
+				fields=["custom_project"], order_by="from_date desc", limit=1)
+			return ssa[0].custom_project if ssa else None
+
+		if definicao("projecto_da_folha", "Vigilante") == "Estrutura Salarial":
+			doc.custom_projecto = da_ssa() or do_vigilante() or None
+		else:
+			doc.custom_projecto = do_vigilante() or da_ssa() or None
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao resolver projecto: {e}",
