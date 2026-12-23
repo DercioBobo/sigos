@@ -381,6 +381,29 @@
   "doctype": "Custom Field",
   "dt": "Salary Slip",
   "module": "SIGOS Setup",
+  "fieldname": "custom_faltas_atrasadas",
+  "fieldtype": "Float",
+  "label": "Faltas Atrasadas (meses já pagos)",
+  "read_only": 1,
+  "depends_on": "eval:doc.custom_faltas_atrasadas || doc.custom_incluir_faltas_atrasadas",
+  "description": "Faltas de meses anteriores já pagos, registadas depois de esse mês ter sido processado.",
+  "insert_after": "custom_dia_da_falta_fim"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Salary Slip",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_incluir_faltas_atrasadas",
+  "fieldtype": "Check",
+  "label": "Incluir Faltas Atrasadas",
+  "depends_on": "eval:doc.custom_faltas_atrasadas || doc.custom_incluir_faltas_atrasadas",
+  "description": "Desmarcado: só contam as faltas deste período, e as atrasadas ficam ignoradas ao submeter (não voltam a aparecer).",
+  "insert_after": "custom_faltas_atrasadas"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Salary Slip",
+  "module": "SIGOS Setup",
   "fieldname": "custom_taxable_earnings",
   "fieldtype": "Currency",
   "label": "Rendimentos Tributáveis",
@@ -531,6 +554,16 @@
   "label": "Todos excepto estas categorias",
   "depends_on": "eval:(doc.custom_categorias || []).length",
   "insert_after": "custom_categorias"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Payroll Entry",
+  "module": "SIGOS Setup",
+  "fieldname": "custom_incluir_faltas_atrasadas",
+  "fieldtype": "Check",
+  "label": "Incluir Faltas Atrasadas",
+  "description": "Faltas de meses anteriores já pagos, registadas tarde. Desmarcado: só contam as faltas do período, e as atrasadas ficam ignoradas ao submeter os recibos.",
+  "insert_after": "custom_excluir_categorias"
  },
  {
   "doctype": "Custom Field",

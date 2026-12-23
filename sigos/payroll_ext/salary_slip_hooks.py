@@ -54,6 +54,7 @@ def _aprovado_filter(doctype):
 def before_insert(doc, method):
 	_set_salary_structure(doc)
 	_set_dia_da_falta_inicio(doc)
+	_herdar_incluir_atrasadas(doc)
 
 
 def _set_salary_structure(doc):
@@ -627,55 +628,72 @@ def _add_reclamacao(doc):
 
 def _compute_faltas(doc):
 	"""
-	Sum n_de_faltas from Ausencias not yet processado_em_folha for this vigilante,
-	up to the slip's end_date. Deliberately NOT a simple start/end date-range filter
-	(see calcular_faltas_pendentes_vigilante): a falta dated inside an already-
-	SUBMITTED prior period rolls forward and is counted HERE instead of being lost —
-	before_submit stamps whatever this ends up including so it can never be counted
-	twice, and warns if anything rolled in from before doc.start_date.
+	Faltas not yet processado_em_folha, split by _separar_faltas: this period's always
+	count; late ones from already-paid months are only offered (custom_faltas_atrasadas)
+	and count when custom_incluir_faltas_atrasadas is ticked — if not, before_submit
+	waives them for good (ignorada_em_folha). before_submit stamps whatever this
+	ends up including so nothing is ever counted twice.
 	"""
 	if not doc.employee or not doc.start_date or not doc.end_date:
 		return
 
-	custom_vigilante = doc.custom_vigilante
-	if not custom_vigilante:
-		# Administrativo: Ausencia Administrativa (1 per day), same roll-forward rule.
-		doc.custom_faltas_no_mes = sum(flt(f.n_de_faltas) for f in _faltas_admin_pendentes(doc))
+	if doc.custom_vigilante:
+		try:
+			contadas, atrasadas = _faltas_vigilante(doc)
+			doc.custom_faltas_no_mes = sum(r["n_de_faltas"] for r in contadas)
+			doc.custom_faltas_atrasadas = sum(r["n_de_faltas"] for r in atrasadas)
+		except Exception as e:
+			frappe.log_error(
+				f"SalarySlip {doc.name}: erro ao computar faltas: {e}",
+				"SIGOS Salary Slip Hooks",
+			)
 		return
 
-	try:
-		doc.custom_faltas_no_mes = sum(r["n_de_faltas"] for r in _faltas_vigilante_pendentes(doc))
-	except Exception as e:
-		frappe.log_error(
-			f"SalarySlip {doc.name}: erro ao computar faltas: {e}",
-			"SIGOS Salary Slip Hooks",
-		)
+	# Administrativo: Ausencia Administrativa (1 per day), same rules.
+	contadas, atrasadas = _faltas_admin(doc)
+	doc.custom_faltas_no_mes = sum(flt(f.n_de_faltas) for f in contadas)
+	doc.custom_faltas_atrasadas = sum(flt(f.n_de_faltas) for f in atrasadas)
 
 
-def _faltas_vigilante_pendentes(doc):
-	"""Pending Ausencias rows this slip consumes — same list for the count
-	(_compute_faltas) and the submit stamp (_marcar_faltas_processadas)."""
+def _incluir_atrasadas(doc):
+	return bool(doc.get("custom_incluir_faltas_atrasadas"))
+
+
+def _herdar_incluir_atrasadas(doc):
+	"""A slip made by a Payroll Entry starts from the entry's tick (stored on the slip,
+	so later saves keep it; RH can still change it per slip)."""
+	if doc.get("payroll_entry") and not doc.get("custom_incluir_faltas_atrasadas"):
+		if frappe.db.get_value("Payroll Entry", doc.payroll_entry, "custom_incluir_faltas_atrasadas"):
+			doc.custom_incluir_faltas_atrasadas = 1
+
+
+def _faltas_vigilante(doc):
+	"""(contadas, atrasadas) — Ausencias rows this slip counts, and the late ones
+	(from already-paid months) on offer. Same lists for the count (_compute_faltas)
+	and the submit stamp (_marcar_faltas_processadas). No piso_data: a falta keyed
+	in after its month was paid can be dated before the last slip's posting_date —
+	exactly the late ones this has to find (processado_em_folha still bounds it)."""
 	pendentes = calcular_faltas_pendentes_vigilante(
 		vigilante=doc.custom_vigilante,
 		end_date=doc.end_date,
-		piso_data=doc.custom_dia_da_falta_inicio,
 	)
-	return _so_de_periodos_pagos(doc, pendentes, "data")
+	return _separar_faltas(doc, pendentes, "data")
 
 
-def _so_de_periodos_pagos(doc, faltas, campo_data):
+def _separar_faltas(doc, faltas, campo_data):
 	"""
-	Roll-forward only out of PAID periods. A falta dated before this slip's period
-	is only carried here when the period it happened in already has a submitted
-	slip for this employee — i.e. it was keyed in after that month was closed.
-	A falta from a month with no submitted slip (slip still in draft, or never
-	generated) stays in its own month, for that month's slip: otherwise a run of
-	unpaid draft months snowballs into the next submitted slip, deducting from
-	this month's pay the faltas of months that were never paid at all (Sal Slip
-	/FUNC-2737/00005: 44 faltas from Aug–Oct against a December the guard worked).
+	Splits pending faltas into (contadas, atrasadas):
+	  - this slip's own period (date >= start_date): always counted;
+	  - before it, in a month that ALREADY has a submitted slip (keyed in after that
+	    month was paid): "atrasadas" — counted only when custom_incluir_faltas_atrasadas
+	    is ticked; otherwise ignored for good at submit (_marcar_faltas_processadas);
+	  - before it, in a month with NO submitted slip (draft or never generated): left
+	    alone for that month's own slip. Rolling those forward snowballed a run of
+	    unpaid draft months into the next submitted slip (Sal Slip/FUNC-2737/00005:
+	    44 faltas from Aug–Oct against a December the guard worked).
 	"""
 	if not faltas or not doc.start_date:
-		return faltas
+		return faltas or [], []
 	inicio = getdate(doc.start_date)
 	pagos = [
 		(getdate(s.start_date), getdate(s.end_date))
@@ -686,21 +704,30 @@ def _so_de_periodos_pagos(doc, faltas, campo_data):
 		)
 	]
 
-	def conta(f):
-		d = getdate(f[campo_data])
-		return d >= inicio or any(s <= d <= e for s, e in pagos)
-
-	return [f for f in faltas if conta(f)]
+	do_periodo = [f for f in faltas if getdate(f[campo_data]) >= inicio]
+	atrasadas = [
+		f for f in faltas
+		if getdate(f[campo_data]) < inicio
+		and any(s <= getdate(f[campo_data]) <= e for s, e in pagos)
+	]
+	if _incluir_atrasadas(doc):
+		return do_periodo + atrasadas, atrasadas
+	return do_periodo, atrasadas
 
 
 def _faltas_admin_pendentes(doc):
+	"""Ausencia Administrativa rows this slip counts (see _faltas_admin)."""
+	return _faltas_admin(doc)[0]
+
+
+def _faltas_admin(doc):
 	"""Ausencia Administrativa Linha rows (of submitted sheets) for this administrativo not
 	yet processed in a submitted slip, starting up to the slip's end_date (no lower
 	bound — a falta filed after its period's slip was submitted rolls into this one, as
 	with Ausencias). A row stamped by a slip later cancelled counts as pending again.
 	Each returned `name` is the CHILD row name (that's what gets stamped)."""
 	if not doc.employee or not doc.end_date or not frappe.db.table_exists("Ausencia Administrativa Linha"):
-		return []
+		return [], []
 	try:
 		cond_wf = ""
 		if _aprovado_filter("Ausencia Administrativa"):
@@ -717,13 +744,13 @@ def _faltas_admin_pendentes(doc):
 			or f.processado_em_folha == doc.name
 			or frappe.db.get_value("Salary Slip", f.processado_em_folha, "docstatus") != 1
 		]
-		return _so_de_periodos_pagos(doc, pendentes, "data_inicio")
+		return _separar_faltas(doc, pendentes, "data_inicio")
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao ler Faltas Administrativas: {e}",
 			"SIGOS Salary Slip Hooks",
 		)
-		return []
+		return [], []
 
 
 def _marcar_faltas_processadas(doc):
@@ -743,47 +770,62 @@ def _marcar_faltas_processadas(doc):
 	from an already-closed prior period (it was filed too late for that period's
 	own, already-submitted slip) — flagged with a clear, non-blocking message.
 	"""
-	if not doc.custom_vigilante and doc.end_date:
-		for f in _faltas_admin_pendentes(doc):
-			frappe.db.set_value("Ausencia Administrativa Linha", f.name, "processado_em_folha", doc.name,
-				update_modified=False)
+	if not doc.end_date:
 		return
-	if not doc.custom_vigilante or not doc.end_date:
+	incluir = _incluir_atrasadas(doc)
+
+	if not doc.custom_vigilante:
+		contadas, atrasadas = _faltas_admin(doc)
+		for f in contadas:
+			frappe.db.set_value("Ausencia Administrativa Linha", f.name,
+				{"processado_em_folha": doc.name, "ignorada_em_folha": 0}, update_modified=False)
+		if not incluir:
+			for f in atrasadas:
+				frappe.db.set_value("Ausencia Administrativa Linha", f.name,
+					{"processado_em_folha": doc.name, "ignorada_em_folha": 1}, update_modified=False)
+		_avisar_atrasadas(atrasadas, incluir, "data_inicio", lambda f: "")
 		return
+
 	try:
-		pendentes = _faltas_vigilante_pendentes(doc)
-		if not pendentes:
-			return
-
-		atrasadas = []
-		for r in pendentes:
-			row_name = r.get("tabela_ausencia_row")
-			if not row_name:
-				continue
-			frappe.db.set_value(
-				"Tabela Ausencia", row_name, "processado_em_folha", doc.name,
-				update_modified=False,
-			)
-			if doc.start_date and getdate(r["data"]) < getdate(doc.start_date):
-				atrasadas.append(r)
-
-		if atrasadas:
-			linhas = "".join(
-				f"<li>{getdate(r['data']).strftime('%d-%m-%Y')} — {r.get('ausencia') or ''} "
-				f"({r['n_de_faltas']} falta(s))</li>"
-				for r in atrasadas
-			)
-			frappe.msgprint(
-				"As seguintes faltas de períodos anteriores foram incluídas nesta "
-				f"folha por terem sido registadas tardiamente (o período onde "
-				f"ocorreram já tinha sido processado): <ul>{linhas}</ul>",
-				title="Faltas Tardias Incluídas",
-				indicator="orange",
-			)
+		contadas, atrasadas = _faltas_vigilante(doc)
+		for r in contadas:
+			if r.get("tabela_ausencia_row"):
+				frappe.db.set_value("Tabela Ausencia", r["tabela_ausencia_row"],
+					{"processado_em_folha": doc.name, "ignorada_em_folha": 0}, update_modified=False)
+		if not incluir:
+			# not included now = waived for good: stamped with this slip so they're never
+			# offered again (cancelling this slip puts them back — _desmarcar_faltas_processadas)
+			for r in atrasadas:
+				if r.get("tabela_ausencia_row"):
+					frappe.db.set_value("Tabela Ausencia", r["tabela_ausencia_row"],
+						{"processado_em_folha": doc.name, "ignorada_em_folha": 1}, update_modified=False)
+		_avisar_atrasadas(atrasadas, incluir, "data", lambda r: r.get("ausencia") or "")
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao marcar faltas como processadas: {e}",
 			"SIGOS Faltas Pendentes",
+		)
+
+
+def _avisar_atrasadas(atrasadas, incluidas, campo_data, origem):
+	if not atrasadas:
+		return
+	linhas = "".join(
+		f"<li>{getdate(f[campo_data]).strftime('%d-%m-%Y')} {origem(f)} ({f['n_de_faltas']} falta(s))</li>"
+		for f in atrasadas
+	)
+	if incluidas:
+		frappe.msgprint(
+			"Faltas de meses anteriores já pagos, registadas tardiamente, foram "
+			f"<b>incluídas</b> nesta folha: <ul>{linhas}</ul>",
+			title="Faltas Atrasadas Incluídas", indicator="orange",
+		)
+	else:
+		frappe.msgprint(
+			"Faltas de meses anteriores já pagos, registadas tardiamente, foram "
+			f"<b>ignoradas</b> (Incluir Faltas Atrasadas desmarcado) e não voltam a ser "
+			f"propostas: <ul>{linhas}</ul>",
+			title="Faltas Atrasadas Ignoradas", indicator="blue",
 		)
 
 
@@ -796,14 +838,14 @@ def _desmarcar_faltas_processadas(doc):
 		)
 		for row_name in linhas:
 			frappe.db.set_value(
-				"Tabela Ausencia", row_name, "processado_em_folha", None,
+				"Tabela Ausencia", row_name, {"processado_em_folha": None, "ignorada_em_folha": 0},
 				update_modified=False,
 			)
 		if frappe.db.table_exists("Ausencia Administrativa Linha"):
 			for nome in frappe.get_all(
 				"Ausencia Administrativa Linha", filters={"processado_em_folha": doc.name}, pluck="name",
 			):
-				frappe.db.set_value("Ausencia Administrativa Linha", nome, "processado_em_folha", None,
+				frappe.db.set_value("Ausencia Administrativa Linha", nome, {"processado_em_folha": None, "ignorada_em_folha": 0},
 					update_modified=False)
 	except Exception as e:
 		frappe.log_error(
@@ -824,7 +866,11 @@ def _compute_justificadas(doc):
 		)
 		return
 
-	inicio = doc.custom_dia_da_falta_inicio
+	# Same window as the faltas being counted: only this period's, unless the late
+	# ones (from paid months) are included — then from the last slip onwards, as before.
+	inicio = doc.start_date
+	if _incluir_atrasadas(doc) and doc.custom_dia_da_falta_inicio and doc.start_date:
+		inicio = min(getdate(doc.custom_dia_da_falta_inicio), getdate(doc.start_date))
 	fim = doc.custom_dia_da_falta_fim
 	if not inicio or not fim:
 		doc.custom_faltas_justificadas = 0

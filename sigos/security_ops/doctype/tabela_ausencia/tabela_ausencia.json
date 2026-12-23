@@ -26,7 +26,8 @@
   "vigilante_a_horas_extras",
   "jutificativo",
   "data_justificativo",
-  "processado_em_folha"
+  "processado_em_folha",
+  "ignorada_em_folha"
  ],
  "fields": [
   {
@@ -208,11 +209,19 @@
    "options": "Salary Slip",
    "read_only": 1,
    "description": "Preenchido automaticamente quando esta falta é contabilizada numa Salary Slip submetida — impede que a mesma falta seja contada duas vezes, e permite que uma falta registada tardiamente (já com o período fechado) seja incluída automaticamente na folha seguinte."
+  },
+  {
+   "fieldname": "ignorada_em_folha",
+   "fieldtype": "Check",
+   "label": "Ignorada na Folha",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Falta atrasada (de um mês já pago) que a folha indicada em Processado na Folha decidiu não incluir — não volta a ser proposta. Cancelar essa folha repõe-na."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-06-02 00:00:00.000000",
+ "modified": "2026-12-23 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Security Ops",
  "name": "Tabela Ausencia",
