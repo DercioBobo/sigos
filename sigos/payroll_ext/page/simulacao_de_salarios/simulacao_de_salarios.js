@@ -218,12 +218,15 @@ sigos.SimulacaoDeSalarios = class SimulacaoDeSalarios {
 		});
 		const $h = d.fields_dict.corpo.$wrapper;
 		const periodo = this.periodo;
-		const pode = r.estado === "OK";
+		// processed months too: the what-if is then compared with what was actually paid
+		const pode = r.estado === "OK" || (r.estado === "Processada" && r.info);
 		let actual = r, ajustes = null;
 		$h.html(`<div class="sml">
 			<div data-z="det"></div>
 			${pode ? `<div class="sml-ese"><h5>${__("E se…?")}</h5>
-				<p class="text-muted">${__("Mude só o que quer testar. Os dados reais não são alterados.")}</p>
+				<p class="text-muted">${r.estado === "Processada"
+					? __("Mês já processado: o cálculo é refeito com as mesmas faltas do recibo e comparado com o valor pago. Útil, por exemplo, para uma Reclamação de Salário. Nada é alterado.")
+					: __("Mude só o que quer testar. Os dados reais não são alterados.")}</p>
 				<div class="sml-ese-c"><div data-e="base"></div><div data-e="faltas"></div><div data-e="componente"></div><div data-e="valor"></div></div>
 				<button type="button" class="btn btn-default btn-sm" data-e-calc>${__("Recalcular")}</button>
 				<button type="button" class="btn btn-default btn-sm" data-e-repor style="display:none">${__("Repor valores reais")}</button>
@@ -299,6 +302,7 @@ sigos.SimulacaoDeSalarios = class SimulacaoDeSalarios {
 		const dif = antes ? r.liquido - antes.liquido : 0;
 		return `${aviso}
 			${r.slip ? `<div class="sml-sub">${__("Este mês já foi processado:")} <a href="/app/salary-slip/${encodeURIComponent(r.slip)}" target="_blank">${esc(r.slip)}</a></div>` : ""}
+			${r.simulou_pago ? `<div class="sml-sub">${__("E se…? sobre o mês processado — comparado com o pago em {0}", [`<a href="/app/salary-slip/${encodeURIComponent(r.simulou_pago)}" target="_blank">${esc(r.simulou_pago)}</a>`])}</div>` : ""}
 			<div class="sml-cols">${col(__("Rendimentos"), r.rendimentos, r.bruto)}${col(__("Descontos"), r.descontos, r.total_descontos)}</div>
 			<div class="sml-liq"><span>${__("Líquido a receber")}</span><b>${antes
 				? `${fmt(antes.liquido)} → ${fmt(r.liquido)} <em class="${dif < 0 ? "mau" : ""}">(${dif < 0 ? "−" : "+"}${fmt(Math.abs(dif))})</em>`

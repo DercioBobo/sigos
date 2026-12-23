@@ -69,20 +69,39 @@ def simular(employees, inicio, fim, ajustes=None):
 def _linha(employee, inicio, fim, ajustes=None):
 	if not frappe.has_permission("Employee", "read", employee):
 		return {"estado": "Erro", "aviso": _("Sem permissão para este funcionário.")}
-	r = prever(employee, inicio, fim, ajustes)
+	ajustes, pago = _ajustes_sobre_pago(employee, inicio, fim, ajustes)
+	r = prever(employee, inicio, fim, ajustes, ignorar_processada=bool(pago))
 	out = {"estado": r["estado"], "aviso": r["aviso"]}
 	if r["processada"]:
 		p = r["processada"]
 		out.update(slip=p.name, estrutura=p.salary_structure, rendimentos=p.rendimentos,
-			descontos=p.descontos, bruto=flt(p.gross_pay),
+			descontos=p.descontos, bruto=flt(p.gross_pay), base=p.base, info=p.info,
 			total_descontos=flt(p.gross_pay) - flt(p.net_pay), liquido=flt(p.net_pay))
 	elif r["previsao"]:
 		out.update(r["previsao"])
+		if pago:
+			out["simulou_pago"] = pago.name
 		if ajustes and "base" in ajustes and not _estrutura_usa_base(out["estrutura"]):
 			out["aviso"] = _("A estrutura <b>{0}</b> não usa o salário base nas suas fórmulas (o valor "
 				"está fixo nela), por isso mudar o salário base não altera os rendimentos.").format(
 				frappe.utils.escape_html(out["estrutura"]))
 	return out
+
+
+def _ajustes_sobre_pago(employee, inicio, fim, ajustes):
+	"""(ajustes, paid slip or None). "E se…?" on a month already processed simulates it
+	again from the same faltas the paid slip had — they're stamped as processed, so a
+	fresh run would see none and the comparison would be meaningless."""
+	if not ajustes:
+		return ajustes, None
+	pago = frappe.get_all("Salary Slip", filters={"employee": employee, "docstatus": 1,
+		"start_date": ["<=", fim], "end_date": [">=", inicio]},
+		fields=["name", "custom_faltas_nao_justificadas"], order_by="start_date desc", limit=1)
+	if not pago:
+		return ajustes, None
+	if "faltas" not in ajustes:
+		ajustes = dict(ajustes, faltas=flt(pago[0].custom_faltas_nao_justificadas))
+	return ajustes, pago[0]
 
 
 def _estrutura_usa_base(estrutura):
@@ -143,9 +162,11 @@ def imprimir(employees, inicio, fim, formato=None, timbre=1, ajustes=None):
 	frappe.flags.ignore_print_permissions = True  # an unsaved slip has none; roles checked above
 	try:
 		for nome in _lote(employees):
-			if not frappe.has_permission("Employee", "read", nome) or (
-				prever(nome, inicio, fim, ajustes, usar_slip=desenhar)["estado"] != "OK"
-			):
+			if not frappe.has_permission("Employee", "read", nome):
+				ignorados.append(frappe.db.get_value("Employee", nome, "employee_name") or nome)
+				continue
+			a, pago = _ajustes_sobre_pago(nome, inicio, fim, ajustes)
+			if prever(nome, inicio, fim, a, usar_slip=desenhar, ignorar_processada=bool(pago))["estado"] != "OK":
 				ignorados.append(frappe.db.get_value("Employee", nome, "employee_name") or nome)
 	finally:
 		frappe.flags.ignore_print_permissions = antes

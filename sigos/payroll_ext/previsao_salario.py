@@ -47,12 +47,15 @@ def get_previsao_salario(employee):
 	return res
 
 
-def prever(employee, inicio, fim, ajustes=None, usar_slip=None):
+def prever(employee, inicio, fim, ajustes=None, usar_slip=None, ignorar_processada=False):
 	"""One employee's slip for a period: the submitted one if there is one ("processada"),
 	else a simulation ("previsao"), else "aviso" says why not. Nothing is ever saved.
 
 	ajustes = what-if values (sigos.payroll_ext.simulacao). usar_slip(doc) is called with
-	the simulated Salary Slip before everything is rolled back (e.g. to print it)."""
+	the simulated Salary Slip before everything is rolled back (e.g. to print it).
+	ignorar_processada: simulate even when the month was already processed ("E se…?" on a
+	paid month — the caller passes that slip's faltas in ajustes, since they're already
+	stamped as processed and a fresh simulation would otherwise see none)."""
 	emp = frappe.db.get_value(
 		"Employee", employee, ["name", "custom_vigilante", "custom_categoria", "company"], as_dict=True
 	)
@@ -73,7 +76,7 @@ def prever(employee, inicio, fim, ajustes=None, usar_slip=None):
 		filters={"employee": employee, "docstatus": 1, "start_date": ["<=", fim], "end_date": [">=", inicio]},
 		pluck="name", order_by="start_date desc", limit=1,
 	)
-	if processada:
+	if processada and not ignorar_processada:
 		res["estado"] = "Processada"
 		res["processada"] = _resumo_folha(processada[0])
 		return res
@@ -222,9 +225,24 @@ def _resumo_simulacao(doc, origens, ssa):
 def _resumo_folha(nome):
 	s = frappe.db.get_value(
 		"Salary Slip", nome,
-		["name", "start_date", "end_date", "gross_pay", "total_deduction", "net_pay", "salary_structure"],
+		["name", "employee", "start_date", "end_date", "gross_pay", "total_deduction", "net_pay", "salary_structure",
+			"custom_dias_de_trabalho", "custom_dias_trabalhados", "custom_faltas_no_mes",
+			"custom_faltas_justificadas", "custom_faltas_nao_justificadas"],
 		as_dict=True,
 	)
+	s.info = {
+		"dias_de_trabalho": s.custom_dias_de_trabalho,
+		"dias_trabalhados": s.custom_dias_trabalhados,
+		"faltas": flt(s.custom_faltas_no_mes),
+		"faltas_justificadas": flt(s.custom_faltas_justificadas),
+		"faltas_nao_justificadas": flt(s.custom_faltas_nao_justificadas),
+	}
+	s.base = flt(frappe.db.get_value(
+		"Salary Structure Assignment",
+		{"employee": s.employee, "salary_structure": s.salary_structure, "docstatus": 1,
+			"from_date": ["<=", s.end_date]},
+		"base", order_by="from_date desc",
+	))
 	detalhe = frappe.get_all(
 		"Salary Detail",
 		filters={"parenttype": "Salary Slip", "parent": nome},
