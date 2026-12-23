@@ -52,3 +52,4 @@ sigos.patches.ressincronizar_cliente_projecto_employee
 sigos.patches.backfill_outras_deducoes_projecto_cliente
 sigos.patches.sincronizar_cadeia_contrato
 sigos.patches.ausencia_administrativa_mecanografico
+sigos.patches.limpar_estado_operacional_administrativos

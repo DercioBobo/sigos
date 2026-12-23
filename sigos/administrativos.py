@@ -70,6 +70,10 @@ def _espelho_salario(employee):
 def employee_validate(doc, method=None):
 	"""Employee validate (hooks.py): a form opened before the SSA was submitted still holds
 	the old mirrors, and saving it would write them back — always take the SSA's."""
+	if not doc.get("custom_vigilante") and doc.get("custom_estado_operacional"):
+		# mirror of Vigilante.status only — an administrativo has none, and the Select
+		# (no blank option) would otherwise default to "Pre-Adimissão RH" forever
+		doc.custom_estado_operacional = None
 	if doc.is_new() or not doc.meta.has_field("custom_salario_base_actual"):
 		return
 	doc.update(_espelho_salario(doc.name))

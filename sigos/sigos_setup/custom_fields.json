@@ -38,6 +38,7 @@
   "options": "Pre-Adimissão RH\nPre-Adimissão\nActivo\nReserva\nAbandono de Posto\nDoente\nSuspenso Preventivamente\nInactivo\nDemitido",
   "label": "Estado Operacional (SIGOS)",
   "read_only": 1,
+  "depends_on": "eval:doc.custom_vigilante",
   "insert_after": "custom_vigilante"
  },
  {
