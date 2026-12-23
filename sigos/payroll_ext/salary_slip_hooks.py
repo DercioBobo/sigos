@@ -190,6 +190,37 @@ def before_validate(doc, method):
 		passo(doc)
 
 
+def validate(doc, method=None):
+	"""Runs AFTER HRMS's own validate (doc_events fire after the controller method)."""
+	reaplicar_faltas_sigos(doc)
+
+
+def reaplicar_faltas_sigos(doc):
+	"""
+	HRMS's calculate_net_pay re-evaluates the Salary Structure's formulas AFTER
+	before_validate — and the "Vigilantes" structure carries its own Faltas formula,
+	(gross_pay/custom_dias_de_trabalho)*custom_faltas_nao_justificadas, which
+	silently overwrote the SIGOS amount: gross instead of base, the configured
+	método ignored, no cap at the base (Sal Slip/FUNC-1530/00005: 37 473 of Faltas
+	on a 7 300 base). The deduction belongs to SIGOS (método + tecto in
+	_add_faltas_deduction), so put it back and redo the totals — without re-running
+	calculate_net_pay, which would just re-apply the formula.
+	Shared with previsao_salario so the preview can't drift from payroll.
+	"""
+	componente = frappe.db.get_single_value("SIGOS Settings", "componente_faltas") or "Faltas"
+	antes = [flt(d.amount) for d in doc.deductions if d.salary_component == componente]
+	_add_faltas_deduction(doc)
+	depois = [flt(d.amount) for d in doc.deductions if d.salary_component == componente]
+	if antes == depois:
+		return
+	if hasattr(doc, "set_net_pay"):
+		doc.set_net_pay()
+	else:
+		doc.total_deduction = sum(flt(d.amount) for d in doc.deductions if not d.get("do_not_include_in_total"))
+		doc.net_pay = flt(doc.gross_pay) - flt(doc.total_deduction) - flt(doc.get("total_loan_repayment"))
+		doc.rounded_total = round(doc.net_pay)
+
+
 # ─── Subsídios ──────────────────────────────────────────────────────────────────
 
 def _resolve_projecto(doc):
@@ -613,17 +644,53 @@ def _compute_faltas(doc):
 		return
 
 	try:
-		pendentes = calcular_faltas_pendentes_vigilante(
-			vigilante=custom_vigilante,
-			end_date=doc.end_date,
-			piso_data=doc.custom_dia_da_falta_inicio,
-		)
-		doc.custom_faltas_no_mes = sum(r["n_de_faltas"] for r in pendentes)
+		doc.custom_faltas_no_mes = sum(r["n_de_faltas"] for r in _faltas_vigilante_pendentes(doc))
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao computar faltas: {e}",
 			"SIGOS Salary Slip Hooks",
 		)
+
+
+def _faltas_vigilante_pendentes(doc):
+	"""Pending Ausencias rows this slip consumes — same list for the count
+	(_compute_faltas) and the submit stamp (_marcar_faltas_processadas)."""
+	pendentes = calcular_faltas_pendentes_vigilante(
+		vigilante=doc.custom_vigilante,
+		end_date=doc.end_date,
+		piso_data=doc.custom_dia_da_falta_inicio,
+	)
+	return _so_de_periodos_pagos(doc, pendentes, "data")
+
+
+def _so_de_periodos_pagos(doc, faltas, campo_data):
+	"""
+	Roll-forward only out of PAID periods. A falta dated before this slip's period
+	is only carried here when the period it happened in already has a submitted
+	slip for this employee — i.e. it was keyed in after that month was closed.
+	A falta from a month with no submitted slip (slip still in draft, or never
+	generated) stays in its own month, for that month's slip: otherwise a run of
+	unpaid draft months snowballs into the next submitted slip, deducting from
+	this month's pay the faltas of months that were never paid at all (Sal Slip
+	/FUNC-2737/00005: 44 faltas from Aug–Oct against a December the guard worked).
+	"""
+	if not faltas or not doc.start_date:
+		return faltas
+	inicio = getdate(doc.start_date)
+	pagos = [
+		(getdate(s.start_date), getdate(s.end_date))
+		for s in frappe.get_all(
+			"Salary Slip",
+			filters={"employee": doc.employee, "docstatus": 1, "name": ["!=", doc.name or "__new__"]},
+			fields=["start_date", "end_date"],
+		)
+	]
+
+	def conta(f):
+		d = getdate(f[campo_data])
+		return d >= inicio or any(s <= d <= e for s, e in pagos)
+
+	return [f for f in faltas if conta(f)]
 
 
 def _faltas_admin_pendentes(doc):
@@ -644,12 +711,13 @@ def _faltas_admin_pendentes(doc):
 			JOIN `tabAusencia Administrativa` p ON p.name = l.parent AND l.parenttype = 'Ausencia Administrativa'
 			WHERE l.funcionario = %(emp)s AND p.docstatus = 1 AND l.data_inicio <= %(fim)s {cond_wf}
 		""", {"emp": doc.employee, "fim": doc.end_date}, as_dict=True)
-		return [
+		pendentes = [
 			f for f in faltas
 			if not f.processado_em_folha
 			or f.processado_em_folha == doc.name
 			or frappe.db.get_value("Salary Slip", f.processado_em_folha, "docstatus") != 1
 		]
+		return _so_de_periodos_pagos(doc, pendentes, "data_inicio")
 	except Exception as e:
 		frappe.log_error(
 			f"SalarySlip {doc.name}: erro ao ler Faltas Administrativas: {e}",
@@ -683,11 +751,7 @@ def _marcar_faltas_processadas(doc):
 	if not doc.custom_vigilante or not doc.end_date:
 		return
 	try:
-		pendentes = calcular_faltas_pendentes_vigilante(
-			vigilante=doc.custom_vigilante,
-			end_date=doc.end_date,
-			piso_data=doc.custom_dia_da_falta_inicio,
-		)
+		pendentes = _faltas_vigilante_pendentes(doc)
 		if not pendentes:
 			return
 

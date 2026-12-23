@@ -128,6 +128,7 @@ doc_events = {
 	"Salary Slip": {
 		"before_insert": "sigos.payroll_ext.salary_slip_hooks.before_insert",
 		"before_validate": "sigos.payroll_ext.salary_slip_hooks.before_validate",
+		"validate": "sigos.payroll_ext.salary_slip_hooks.validate",
 		"before_submit": "sigos.payroll_ext.salary_slip_hooks.before_submit",
 		"on_cancel": "sigos.payroll_ext.salary_slip_hooks.on_cancel",
 	},

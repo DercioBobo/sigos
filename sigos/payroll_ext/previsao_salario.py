@@ -175,6 +175,7 @@ def _montar_slip(emp, ssa, inicio, fim, ajustes=None):
 		origens[id(linha)] = ("E se…?", False)
 
 	doc.calculate_net_pay()  # same recalculation a real save runs after before_validate
+	h.reaplicar_faltas_sigos(doc)  # ...and the validate hook that undoes the structure's Faltas formula
 	return doc, origens
 
 
