@@ -28,6 +28,54 @@ def before_validate(doc, method):
 	_default_payroll_payable_account(doc)
 	_filtrar_employees_por_criterio(doc)
 	_excluir_salarios_congelados(doc)
+	_excluir_ja_processados(doc)
+
+
+def _excluir_ja_processados(doc):
+	"""Employees who already have a non-cancelled Salary Slip (draft OR submitted)
+	overlapping this period from ANOTHER Payroll Entry (or made by hand) are pruned.
+	HRMS alone doesn't cover it: remove_payrolled_employees only drops SUBMITTED
+	slips with the exact same dates, and SalarySlip.check_existing only looks inside
+	the SAME Payroll Entry — so running a client per projecto and then the whole
+	client again produced a second draft for everyone of the first run (blocked
+	only later, at submit, by salary_slip_hooks._validar_periodo_sem_sobreposicao)."""
+	linhas = doc.get("employees") or []
+	if not linhas or not doc.get("start_date") or not doc.get("end_date"):
+		return
+	existentes = frappe.get_all(
+		"Salary Slip",
+		filters=[
+			["employee", "in", [l.employee for l in linhas if l.employee]],
+			["docstatus", "!=", 2],
+			["start_date", "<=", doc.end_date],
+			["end_date", ">=", doc.start_date],
+		],
+		fields=["employee", "name", "payroll_entry", "docstatus"],
+	)
+	ja = {}
+	for s in existentes:
+		if doc.name and s.payroll_entry == doc.name:
+			continue  # this entry's own slips (re-validate / submit)
+		ja.setdefault(s.employee, s)
+	if not ja:
+		return
+	doc.set("employees", [l for l in linhas if l.employee not in ja])
+	if doc.meta.has_field("number_of_employees"):
+		doc.number_of_employees = len(doc.employees)
+	itens = sorted(ja.items())
+	resto = len(itens) - 30
+	frappe.msgprint(
+		f"Retirados desta Payroll Entry <b>{len(itens)}</b> funcionário(s) por já terem recibo neste período: <ul>"
+		+ "".join(
+			f"<li>{emp} — {s.name} ({'submetido' if s.docstatus == 1 else 'rascunho'}"
+			f"{', ' + s.payroll_entry if s.payroll_entry else ', manual'})</li>"
+			for emp, s in itens[:30]
+		)
+		+ (f"<li>… e mais {resto}</li>" if resto > 0 else "")
+		+ "</ul>Para refazer um recibo, apague ou cancele o existente primeiro.",
+		title="Já Processados",
+		indicator="orange",
+	)
 
 
 def _excluir_salarios_congelados(doc):
