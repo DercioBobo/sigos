@@ -17,6 +17,10 @@ Cliente / Grupo de Cliente / Projecto filter on the SLIP's own project (and that
 project's customer) — what was actually processed, same as the File (bank) report —
 never on the Employee's current custom_cliente/custom_project mirrors: a stale or
 empty mirror (or a guard moved since) would otherwise hide a slip that was paid.
+
+Categoria filters like the File report: the slip's own custom_categoria (as it
+was that month), falling back to the Employee's for older slips without it.
+"Todos excepto estas categorias" turns the selection into an exclusion.
 """
 
 import frappe
@@ -46,10 +50,16 @@ def execute(filters=None):
 		as_list=True,
 	)) if slips else {}
 
+	categorias = set(frappe.parse_json(filters.categorias) or []) if filters.get("categorias") else None
+	excluir = bool(filters.get("excluir_categorias"))
+
 	data = []
 	for emp in funcionarios:
 		slip = slips.get(emp.name)
 		if not slip:
+			continue
+		categoria = slip.custom_categoria or emp.custom_categoria or ""
+		if categorias and (categoria in categorias) == excluir:
 			continue
 
 		data.append({
@@ -61,6 +71,7 @@ def execute(filters=None):
 			"posto": emp.custom_posto,
 			"projecto": slip.custom_projecto,
 			"cliente": cliente_do_projecto.get(slip.custom_projecto) or emp.custom_cliente,
+			"categoria": categoria,
 			"base": slip.base or 0,
 			"faltas": slip.custom_faltas_no_mes or 0,
 			"faltas_nao_justificadas": slip.custom_faltas_nao_justificadas or 0,
@@ -119,7 +130,7 @@ def _buscar_slips(funcionarios, start_date, end_date, projectos=None):
 		"Salary Slip",
 		filters=slip_filters,
 		fields=[
-			"name", "employee", "salary_structure", "custom_projecto", "gross_pay", "total_deduction", "net_pay",
+			"name", "employee", "salary_structure", "custom_projecto", "custom_categoria", "gross_pay", "total_deduction", "net_pay",
 			"custom_faltas_no_mes", "custom_faltas_nao_justificadas", "custom_dias_trabalhados",
 		],
 		order_by="end_date desc",
@@ -206,6 +217,7 @@ def _columns(earning_cols, deduction_cols):
 		{"label": _("Posto"), "fieldname": "posto", "fieldtype": "Link", "options": "Posto De Vigilancia", "width": 150},
 		{"label": _("Projecto"), "fieldname": "projecto", "fieldtype": "Link", "options": "Project", "width": 130},
 		{"label": _("Cliente"), "fieldname": "cliente", "fieldtype": "Link", "options": "Customer", "width": 130},
+		{"label": _("Categoria"), "fieldname": "categoria", "fieldtype": "Link", "options": "Categoria Vigilante", "width": 120},
 		{"label": _("Salário Base"), "fieldname": "base", "fieldtype": "Currency", "width": 110},
 		{"label": _("Faltas"), "fieldname": "faltas", "fieldtype": "Int", "width": 80},
 		{"label": _("Faltas Não Just."), "fieldname": "faltas_nao_justificadas", "fieldtype": "Int", "width": 110},

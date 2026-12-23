@@ -39,6 +39,13 @@ frappe.query_reports["Folha Processada"] = {
 			fieldname: "situacao", label: __("Situação"), fieldtype: "Select",
 			options: "Activos\nDemitidos\nTodos", default: "Activos",
 		},
+		{
+			fieldname: "categorias",
+			label: __("Categoria"),
+			fieldtype: "MultiSelectList",
+			get_data: (txt) => frappe.db.get_link_options("Categoria Vigilante", txt),
+		},
+		{ fieldname: "excluir_categorias", label: __("Todos excepto estas categorias"), fieldtype: "Check" },
 	],
 
 	// Same period suggestion as Previsão de Folha, honouring the configured
