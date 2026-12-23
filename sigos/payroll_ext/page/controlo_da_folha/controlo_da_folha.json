@@ -1,0 +1,24 @@
+{
+ "content": null,
+ "doctype": "Page",
+ "module": "Payroll Ext",
+ "name": "controlo-da-folha",
+ "page_name": "controlo-da-folha",
+ "standard": "Yes",
+ "system_page": 0,
+ "title": "Controlo da Folha",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "SIGOS Manager"
+  },
+  {
+   "role": "Aprovador RH"
+  },
+  {
+   "role": "RH Normal"
+  }
+ ]
+}

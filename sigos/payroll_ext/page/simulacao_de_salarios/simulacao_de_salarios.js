@@ -31,6 +31,9 @@ sigos.SimulacaoDeSalarios = class SimulacaoDeSalarios {
 		const o = frappe.route_options || {};
 		if (!o.funcionario) return;
 		frappe.route_options = null;
+		// from Controlo da Folha: same month/year as there
+		if (o.mes) this.$r.find('[data-f="mes"]').val(String(o.mes));
+		if (o.ano) this.$r.find('[data-f="ano"]').val(String(o.ano));
 		Promise.resolve(this.ctrl.funcionario.set_value(o.funcionario)).then(() => this.simular());
 	}
 
