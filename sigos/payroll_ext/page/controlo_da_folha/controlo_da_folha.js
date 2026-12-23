@@ -1,6 +1,6 @@
 // SIGOS - Controlo da Folha: for a payroll period, where each employee stands
-// (Submetido / Rascunho / Negativo / Sem recibo / Congelado / Sem SSA), duplicated
-// slips and earlier months without a submitted slip. Read-only and fast — nothing
+// (Submetido / Rascunho / Negativo / Sem recibo / Congelado / Sem SSA) and duplicated
+// slips. Read-only and fast — nothing
 // is simulated (that's "Simulação de Salários"). Backend: sigos.payroll_ext.controlo_folha.
 frappe.provide("sigos");
 
@@ -16,7 +16,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		this.page = page;
 		this.API = "sigos.payroll_ext.controlo_folha.";
 		this.rows = [];
-		this.filtro = null; // estado card clicked, or "atraso" / "duplicado"
+		this.filtro = null; // estado card clicked, or "duplicado"
 		this.proc = "";     // "" all · "sim" processed (submitted) · "nao" not processed
 		this.busca = "";
 		this.ESTADOS = {
@@ -82,7 +82,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 			this._desenhar();
 		});
 		this.$r.on("click", "[data-k]", (e) => {
-			const k = $(e.currentTarget).attr("data-k");
+			const k = $(e.currentTarget).attr("data-k") || null; // "" = the Total card
 			this.filtro = this.filtro === k ? null : k;
 			this._kpis();
 			this._desenhar();
@@ -137,7 +137,6 @@ sigos.ControloDaFolha = class ControloDaFolha {
 	_kpis() {
 		if (!this.rows.length) { this._zona("kpis").empty(); return; }
 		const soma = (fn) => this.rows.filter(fn).reduce((t, r) => t + (r.liquido || 0), 0);
-		const n_atraso = this.rows.filter((r) => r.atraso.length).length;
 		const n_dup = this.rows.filter((r) => r.duplicado.length).length;
 		const card = (k, rotulo, valor, cor, dica, sub) => `
 			<button type="button" class="cdf-k cdf-${cor} ${this.filtro === k ? "on" : ""}" data-k="${this._esc(k)}"
@@ -147,8 +146,16 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		const est = Object.entries(this.ESTADOS).map(([k, e]) => card(k, __(k), this.resumo[k] || 0, e.cor, e.dica,
 			k === "Submetido" ? this._fmt(soma((r) => r.estado === "Submetido"))
 				: k === "Rascunho" ? this._fmt(soma((r) => r.estado === "Rascunho")) : ""));
-		this._zona("kpis").html(`<div class="cdf-kpis">${est.join("")}
-			${card("atraso", __("Meses em atraso"), n_atraso, "vermelho", __("Funcionários com meses anteriores sem recibo submetido."))}
+		// Total: everyone the filters say should be in this payroll; frozen guards are
+		// deliberately left out of it, so "a processar" excludes them. Click = clear filter.
+		const n_total = this.rows.length;
+		const n_a_processar = n_total - (this.resumo["Congelado"] || 0);
+		const total = `<button type="button" class="cdf-k cdf-total ${this.filtro ? "" : "on"}" data-k=""
+			title="${this._esc(__("Todos os funcionários destes filtros. Clique para limpar o filtro dos cartões."))}">
+			<span>${__("Total de Funcionários")}</span><b>${n_total}</b>
+			<small>${__("{0} a processar", [n_a_processar])}</small>
+		</button>`;
+		this._zona("kpis").html(`<div class="cdf-kpis">${total}${est.join("")}
 			${card("duplicado", __("Recibos duplicados"), n_dup, "vermelho", __("Mais do que um recibo não cancelado neste período."))}
 		</div>`);
 	}
@@ -159,7 +166,6 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		return this.rows.filter((r) => {
 			if (this.proc === "sim" && r.estado !== "Submetido") return false;
 			if (this.proc === "nao" && r.estado === "Submetido") return false;
-			if (this.filtro === "atraso" && !r.atraso.length) return false;
 			if (this.filtro === "duplicado" && !r.duplicado.length) return false;
 			if (this.filtro && this.ESTADOS[this.filtro] && r.estado !== this.filtro) return false;
 			if (!this.busca) return true;
@@ -175,7 +181,6 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		const link = (dt, n) => n ? `<a href="/app/${frappe.router.slug(dt)}/${encodeURIComponent(n)}">${this._esc(n)}</a>` : "—";
 		const linhas = vis.map((r) => {
 			const e = this.ESTADOS[r.estado] || {};
-			const atraso = r.atraso.map((m) => `<span class="cdf-tag cdf-vermelho">${this._esc(m)}</span>`).join(" ");
 			const dup = r.duplicado.length
 				? `<div><small class="mau">${__("Duplicado:")} ${r.duplicado.map((n) => link("Salary Slip", n)).join(", ")}</small></div>` : "";
 			return `<tr>
@@ -186,7 +191,6 @@ sigos.ControloDaFolha = class ControloDaFolha {
 				<td class="n">${r.recibo ? this._fmt(r.bruto) : "—"}</td>
 				<td class="n">${r.recibo ? (r.faltas || 0) : "—"}</td>
 				<td class="n ${r.liquido < 0 ? "mau" : ""}">${r.recibo ? this._fmt(r.liquido) : "—"}</td>
-				<td>${atraso || ""}</td>
 				<td class="n"><button type="button" class="btn btn-xs btn-default" data-simular="${this._esc(r.name)}">${__("Simular")}</button></td>
 			</tr>`;
 		});
@@ -194,17 +198,17 @@ sigos.ControloDaFolha = class ControloDaFolha {
 			<thead><tr>
 				<th>${__("Funcionário")}</th><th>${__("Estado")}</th><th>${__("Recibo")}</th><th>${__("Contrato")}</th>
 				<th class="n">${__("Bruto")}</th><th class="n">${__("Faltas")}</th><th class="n">${__("Líquido")}</th>
-				<th>${__("Meses em atraso")}</th><th></th>
+				<th></th>
 			</tr></thead><tbody>${linhas.join("")}</tbody></table>`);
 	}
 
 	_csv() {
 		const cab = [__("Funcionário"), __("Nome"), __("Vigilante"), __("Delegação"), __("Posto"), __("Contrato"),
 			__("Estado"), __("Recibo"), __("Payroll Entry"), __("Bruto"), __("Deduções"), __("Líquido"), __("Faltas"),
-			__("Meses em atraso"), __("Duplicados")];
+			__("Duplicados")];
 		const dados = this._visiveis().map((r) => [r.name, r.nome, r.vigilante || "", r.delegacao || "", r.posto || "",
 			r.projecto || "", r.estado, r.recibo || "", r.payroll_entry || "", r.bruto, r.deducoes, r.liquido, r.faltas,
-			r.atraso.join(" "), r.duplicado.join(" ")]);
+			r.duplicado.join(" ")]);
 		frappe.tools.downloadify([cab, ...dados], null, __("Controlo da Folha"));
 	}
 
@@ -235,6 +239,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 			.cdf-k { text-align: left; border: 1px solid var(--border-color); border-left-width: 4px; border-radius: 8px;
 				padding: 10px 12px; background: var(--card-bg, #fff); cursor: pointer; }
 			.cdf-k:disabled { opacity: .45; cursor: default; }
+			.cdf-total { border-left-color: var(--text-color); }
 			.cdf-k.on { box-shadow: 0 0 0 2px var(--primary, #2490ef); }
 			.cdf-k span { display: block; font-size: 12px; color: var(--text-muted); }
 			.cdf-k b { font-size: 20px; font-variant-numeric: tabular-nums; }

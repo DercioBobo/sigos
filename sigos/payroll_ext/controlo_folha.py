@@ -1,9 +1,7 @@
 """
 Page "Controlo da Folha" — for a payroll period, where each employee stands:
 Submetido / Rascunho / Negativo (a draft with negative net pay, which can't be
-submitted) / Sem recibo / Congelado / Sem SSA, plus duplicated slips and earlier
-months left without a submitted slip ("em atraso" — the snowball that let
-Sep–Nov drafts sit unnoticed).
+submitted) / Sem recibo / Congelado / Sem SSA, plus duplicated slips.
 
 Read-only and fast: a handful of queries, nothing simulated (the "Simulação de
 Salários" page is for what someone WOULD receive). Same employee resolution and
@@ -12,13 +10,11 @@ filters as Previsão de Folha / Simulação.
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, cint, flt, getdate
+from frappe.utils import cint, flt, getdate
 
 from sigos.administrativos import PAPEIS_SALARIO
 
-MESES_ATRASO = 6
 ESTADOS = ("Submetido", "Rascunho", "Negativo", "Sem recibo", "Congelado", "Sem SSA")
-MESES = ("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
 
 
 @frappe.whitelist()
@@ -47,7 +43,7 @@ def dados(mes, ano, filtros=None):
 	extra = {
 		e.name: e for e in frappe.get_all(
 			"Employee", filters={"name": ["in", nomes]},
-			fields=["name", "date_of_joining", "relieving_date", "custom_project"])
+			fields=["name", "custom_project"])
 	}
 
 	# this period's slips (any non-cancelled), newest first; submitted wins
@@ -67,8 +63,6 @@ def dados(mes, ano, filtros=None):
 		"Salary Structure Assignment",
 		filters={"employee": ["in", nomes], "docstatus": 1, "from_date": ["<=", fim]},
 		pluck="employee"))
-
-	atrasos = _meses_em_atraso(nomes, extra, inicio, mes, ano, resolver_periodo_folha)
 
 	linhas, resumo = [], {k: 0 for k in ESTADOS}
 	for e in emps:
@@ -102,50 +96,7 @@ def dados(mes, ano, filtros=None):
 			"liquido": flt(s.net_pay) if s else 0,
 			"faltas": flt(s.custom_faltas_nao_justificadas) if s else 0,
 			"duplicado": [x.name for x in lista] if len(lista) > 1 else [],
-			"atraso": atrasos.get(e.name, []),
 		})
 
 	return {"inicio": inicio, "fim": fim, "linhas": linhas, "resumo": resumo}
 
-
-def _meses_em_atraso(nomes, extra, inicio, mes, ano, resolver_periodo_folha):
-	"""{employee: ["Set/26", ...]} — earlier periods (up to MESES_ATRASO back) with
-	no submitted slip, counted only from when the employee joined AND from the
-	first payroll ever submitted in the system (months before go-live aren't late)."""
-	primeiro = frappe.get_all("Salary Slip", filters={"docstatus": 1}, pluck="start_date",
-		order_by="start_date asc", limit=1)
-	if not primeiro:
-		return {}
-	primeiro = getdate(primeiro[0])
-	ref = getdate(f"{ano}-{mes:02d}-01")
-	periodos = []
-	for i in range(1, MESES_ATRASO + 1):
-		m = add_months(ref, -i)
-		ini, fim_p = (getdate(d) for d in resolver_periodo_folha(m.month, m.year))
-		if fim_p >= primeiro:
-			periodos.append((ini, fim_p, f"{MESES[m.month - 1]}/{str(m.year)[2:]}"))
-	if not periodos:
-		return {}
-
-	pagos = {}
-	for s in frappe.get_all(
-		"Salary Slip",
-		filters={"employee": ["in", nomes], "docstatus": 1,
-			"end_date": [">=", min(p[0] for p in periodos)], "start_date": ["<", inicio]},
-		fields=["employee", "start_date", "end_date"],
-	):
-		pagos.setdefault(s.employee, []).append((getdate(s.start_date), getdate(s.end_date)))
-
-	out = {}
-	for emp in nomes:
-		x = extra.get(emp) or {}
-		entrou = getdate(x.get("date_of_joining")) if x.get("date_of_joining") else None
-		saiu = getdate(x.get("relieving_date")) if x.get("relieving_date") else None
-		falta = [
-			rotulo for ini, fim_p, rotulo in reversed(periodos)
-			if (not entrou or entrou <= fim_p) and (not saiu or saiu >= ini)
-			and not any(a <= fim_p and b >= ini for a, b in pagos.get(emp, []))
-		]
-		if falta:
-			out[emp] = falta
-	return out
