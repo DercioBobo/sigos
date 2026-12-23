@@ -27,6 +27,7 @@ frappe.ui.form.on("Vigilante", {
 		_abandono_de_posto(frm);
 		_doente(frm);
 		_suspenso(frm);
+		_marcar_admissao_tardia(frm);
 
 		// Histórico — everything that happened with the guard, on its own page
 		if (!frm.is_new()) {
@@ -54,6 +55,10 @@ frappe.ui.form.on("Vigilante", {
 	},
 
 	// ─── Field events ──────────────────────────────────────────────────────────
+	data_admissao(frm) {
+		_marcar_admissao_tardia(frm);
+	},
+
 	data_de_nascimento(frm) {
 		_calcular_idade(frm);
 	},
@@ -131,18 +136,7 @@ frappe.ui.form.on("Vigilante", {
 
 		// RH: Pre-Adimissão RH → Pre-Adimissão
 		if (frappe.user.has_role("Aprovador RH") && frm.doc.status === "Pre-Adimissão RH") {
-			frm.add_custom_button(__("Admitir (RH)"), () => {
-				frappe.confirm(
-					__("Confirmar admissão pelo RH? Será criado o registo de Funcionário."),
-					() => {
-						frappe.call({
-							method: "frappe.client.set_value",
-							args: { doctype: "Vigilante", name: frm.doc.name, fieldname: "status", value: "Pre-Adimissão" },
-							callback: () => frm.reload_doc(),
-						});
-					}
-				);
-			}, __("Acções"));
+			frm.add_custom_button(__("Admitir (RH)"), () => _admitir_rh(frm), __("Acções"));
 		}
 
 		// Ops: Pre-Adimissão → Activo
@@ -1048,5 +1042,70 @@ function _projecto_editavel(frm, pode) {
 		frappe.xcall("sigos.security_ops.doctype.vigilante.vigilante.projecto_desbloqueado"),
 	]).then(([r, desbloqueado]) => {
 		if (frm.doc.posto_de_vigilancia === posto) abrir(desbloqueado || !(r.message || {}).project);
+	});
+}
+
+// ─── Admissão tardia — dedução de Uniforme ─────────────────────────────────────
+// Admission dated before the current payroll period (guard hired earlier, keyed
+// in late): RH must decide whether the automatic Uniforme deduction is created,
+// with a mandatory reason when not. The server enforces it too
+// (_validar_uniforme_admissao_tardia); this only shows the fields / asks up front.
+
+function _admissao_tardia(frm) {
+	if (frm.doc.funcionario || !frm.doc.data_admissao) return Promise.resolve(false);
+	return frappe.xcall("sigos.security_ops.doctype.vigilante.vigilante.admissao_tardia",
+		{ data_admissao: frm.doc.data_admissao });
+}
+
+function _marcar_admissao_tardia(frm) {
+	_admissao_tardia(frm).then((tardia) => {
+		frm.doc.__admissao_tardia = tardia ? 1 : 0;
+		frm.refresh_field("uniforme_admissao_tardia");
+	});
+}
+
+function _admitir_rh(frm) {
+	const admitir = (extra) => frappe.call({
+		method: "frappe.client.set_value",
+		args: {
+			doctype: "Vigilante", name: frm.doc.name,
+			fieldname: Object.assign({ status: "Pre-Adimissão" }, extra || {}),
+		},
+		callback: () => frm.reload_doc(),
+	});
+
+	_admissao_tardia(frm).then((tardia) => {
+		if (!tardia) {
+			frappe.confirm(__("Confirmar admissão pelo RH? Será criado o registo de Funcionário."), () => admitir());
+			return;
+		}
+		const d = new frappe.ui.Dialog({
+			title: __("Admitir (RH) — Admissão Tardia"),
+			fields: [
+				{
+					fieldtype: "HTML",
+					options: `<p>${__("A Data de Admissão ({0}) é anterior ao período de folha actual. Confirme se a dedução automática de Uniforme deve ser criada.",
+						[frappe.datetime.str_to_user(frm.doc.data_admissao)])}</p>`,
+				},
+				{
+					fieldname: "decisao", fieldtype: "Select", label: __("Dedução de Uniforme"), reqd: 1,
+					options: ["", "Criar Dedução", "Não Criar"],
+				},
+				{
+					fieldname: "motivo", fieldtype: "Small Text", label: __("Motivo"),
+					depends_on: "eval:doc.decisao == 'Não Criar'",
+					mandatory_depends_on: "eval:doc.decisao == 'Não Criar'",
+				},
+			],
+			primary_action_label: __("Admitir"),
+			primary_action: (v) => {
+				d.hide();
+				admitir({
+					uniforme_admissao_tardia: v.decisao,
+					motivo_sem_uniforme: v.decisao === "Não Criar" ? v.motivo : null,
+				});
+			},
+		});
+		d.show();
 	});
 }

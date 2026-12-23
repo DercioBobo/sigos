@@ -69,6 +69,18 @@ def projecto_desbloqueado():
 	return frappe.utils.cint(frappe.db.get_single_value("SIGOS Settings", "desbloquear_projecto_vigilante"))
 
 
+def _inicio_periodo_actual():
+	from sigos.payroll_ext.previsao_salario import periodo_actual
+	return periodo_actual()[0]
+
+
+@frappe.whitelist()
+def admissao_tardia(data_admissao):
+	"""Admission dated before the current payroll period (dia_corte_folha) — the
+	guard was hired earlier but only registered now. Whitelisted for the form."""
+	return bool(data_admissao) and getdate(data_admissao) < _inicio_periodo_actual()
+
+
 class Vigilante(Document):
 
 	def before_insert(self):
@@ -83,6 +95,7 @@ class Vigilante(Document):
 		self._validar_data_admissao()           # required before admission/Employee creation
 		self._gerar_mecanografico()             # on admission, if automatic
 		self._bloquear_mecanografico_duplicado()  # hard stop — before an Employee gets created for a dupe
+		self._validar_uniforme_admissao_tardia()  # RH decision, before the Employee (and the seed) exist
 		self._criar_employee_se_necessario()    # must run before the link check
 		self._auto_activar_com_posto()
 		self._validar_status_com_posto()
@@ -313,6 +326,12 @@ class Vigilante(Document):
 		if before and before.funcionario:
 			return  # not the onboarding transition — already had a Funcionário
 
+		if self.uniforme_admissao_tardia == "Não Criar":
+			# late admission, RH chose not to — leave the who/why on the timeline
+			self.add_comment("Comment", _("Dedução de Uniforme não criada (admissão tardia). Motivo: {0}").format(
+				frappe.utils.escape_html(self.motivo_sem_uniforme or "")))
+			return
+
 		try:
 			from frappe.utils import cint, flt
 			componente = frappe.db.get_single_value("SIGOS Settings", "componente_uniforme") or "Uniforme"
@@ -330,9 +349,13 @@ class Vigilante(Document):
 				"tipo_de_pagamento": "Em Prestações",
 				"valor_a_pagar": valor,
 				"meses_a_pagar": meses,
-				"data_de_inicio": today(),
+				# start of the current payroll period, not today(): _add_deducoes only
+				# picks it up when data_de_inicio <= the slip's start_date, so today()
+				# mid-period silently skipped the first month
+				"data_de_inicio": _inicio_periodo_actual(),
 				"descricao": _("Dedução automática de Uniforme — gerada na admissão."),
 			})
+			doc.flags.inicio_no_periodo_actual = True  # may fall in the previous calendar month (dia_corte)
 			doc.insert(ignore_permissions=True)
 			doc.submit()
 		except Exception as e:
@@ -479,6 +502,33 @@ class Vigilante(Document):
 			self.status = "Activo"
 
 	# ─── Validation ────────────────────────────────────────────────────────────
+
+	def _validar_uniforme_admissao_tardia(self):
+		"""
+		A guard admitted before the current payroll period but only now keyed into
+		the system (RH forgot) may already have had the uniform settled outside it —
+		the automatic Uniforme deduction (_seed_deducao_uniforme) must not just fire
+		blindly. RH has to decide on the admission itself: create it anyway, or not
+		create it with a mandatory reason (kept on the timeline). Only on the
+		onboarding transition — same gate as _criar_employee_se_necessario.
+		"""
+		if self.funcionario or self.status not in ("Pre-Adimissão", "Activo"):
+			return
+		if frappe.flags.in_import or frappe.flags.in_patch:
+			return  # bulk loads of historical guards: nobody to ask, keep the old behaviour
+		if not admissao_tardia(self.data_admissao):
+			self.uniforme_admissao_tardia = self.motivo_sem_uniforme = None
+			return
+		if not self.uniforme_admissao_tardia:
+			frappe.throw(
+				_("A Data de Admissão (<b>{0}</b>) é anterior ao período de folha actual. Indique em "
+				  "<b>Dedução de Uniforme (admissão tardia)</b> se a dedução de Uniforme deve ser criada.").format(
+					frappe.format(self.data_admissao, {"fieldtype": "Date"})),
+				title=_("Admissão Tardia — Uniforme"),
+			)
+		if self.uniforme_admissao_tardia == "Não Criar" and not (self.motivo_sem_uniforme or "").strip():
+			frappe.throw(_("Indique o motivo para não criar a dedução de Uniforme."),
+				title=_("Admissão Tardia — Uniforme"))
 
 	def _validar_data_admissao(self):
 		"""

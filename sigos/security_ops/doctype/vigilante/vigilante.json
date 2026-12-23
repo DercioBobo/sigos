@@ -72,6 +72,8 @@
   "tab_rh",
   "sec_profissional",
   "data_admissao",
+  "uniforme_admissao_tardia",
+  "motivo_sem_uniforme",
   "col_break_prof",
   "motivo_de_admissao",
   "empresa",
@@ -364,6 +366,25 @@
    "fieldtype": "Date",
    "label": "Data de Admissão",
    "description": "Editável por RH e Operações."
+  },
+  {
+   "fieldname": "uniforme_admissao_tardia",
+   "fieldtype": "Select",
+   "label": "Dedução de Uniforme (admissão tardia)",
+   "options": "\nCriar Dedução\nNão Criar",
+   "description": "Admissão anterior ao período de folha actual: o RH confirma se cria a dedução automática de Uniforme.",
+   "depends_on": "eval:doc.__admissao_tardia || doc.uniforme_admissao_tardia",
+   "read_only_depends_on": "eval:doc.funcionario",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "motivo_sem_uniforme",
+   "fieldtype": "Small Text",
+   "label": "Motivo (sem dedução de Uniforme)",
+   "depends_on": "eval:doc.uniforme_admissao_tardia == 'Não Criar'",
+   "mandatory_depends_on": "eval:doc.uniforme_admissao_tardia == 'Não Criar' && !doc.funcionario",
+   "read_only_depends_on": "eval:doc.funcionario",
+   "no_copy": 1
   },
   {
    "fieldname": "col_break_prof",
@@ -696,7 +717,7 @@
    "link_fieldname": "vigilante"
   }
  ],
- "modified": "2026-12-22 00:00:00.000000",
+ "modified": "2026-12-23 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Security Ops",
  "name": "Vigilante",

@@ -78,7 +78,7 @@ class OutrasDeducoes(Document):
 		wrap in ano_para_mes keeps year-end selections in the future, so only genuine
 		back-references are blocked. Edit-safe: only fires for new records or when the
 		start date is actually changed."""
-		if not self.data_de_inicio:
+		if not self.data_de_inicio or self.flags.inicio_no_periodo_actual:
 			return
 		before = self.get_doc_before_save()
 		if before and str(before.data_de_inicio) == str(self.data_de_inicio):
