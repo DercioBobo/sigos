@@ -29,6 +29,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		};
 		this._css();
 		this._montar();
+		this.carregar();
 	}
 
 	_montar() {
@@ -44,7 +45,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 				${sel("tipo", __("Tipo"), `<option value="">${__("Todos")}</option><option value="Vigilantes">${__("Vigilantes")}</option><option value="Administrativos">${__("Administrativos")}</option>`)}
 				${sel("situacao", __("Situação"), `<option value="Activos">${__("Activos")}</option><option value="Demitidos">${__("Demitidos")}</option><option value="Todos">${__("Todos")}</option>`)}
 				<div data-c="delegacao"></div><div data-c="cliente"></div><div data-c="project"></div><div data-c="posto"></div>
-				<button type="button" class="btn btn-primary btn-sm" data-a="carregar">${__("Ver Estado")}</button>
+				<button type="button" class="btn btn-primary btn-sm" data-a="carregar" title="${__("Os dados actualizam sozinhos ao mudar um filtro")}">${__("Actualizar")}</button>
 			</div>
 			<div data-z="periodo" class="cdf-sub"></div>
 			<div data-z="kpis"></div>
@@ -54,7 +55,7 @@ sigos.ControloDaFolha = class ControloDaFolha {
 				<span data-z="nvis"></span>
 				<button type="button" class="btn btn-default btn-sm" data-a="csv">${__("Exportar")}</button>
 			</div>
-			<div class="cdf-tabela" data-z="tabela"><div class="cdf-msg">${__("Escolha o mês e os filtros e carregue em Ver Estado.")}</div></div>
+			<div class="cdf-tabela" data-z="tabela"><div class="cdf-msg">${__("A carregar…")}</div></div>
 		</div>`).appendTo(this.page.main);
 
 		this.ctrl = {};
@@ -62,12 +63,14 @@ sigos.ControloDaFolha = class ControloDaFolha {
 			["project", "Project", __("Contrato…")], ["posto", "Posto De Vigilancia", __("Posto…")]]
 			.forEach(([k, options, placeholder]) => {
 				this.ctrl[k] = frappe.ui.form.make_control({
-					df: { fieldtype: "Link", fieldname: k, options, placeholder },
+					df: { fieldtype: "Link", fieldname: k, options, placeholder, change: () => this._agendar() },
 					parent: this.$r.find(`[data-c="${k}"]`), render_input: true, only_input: true,
 				});
 			});
 
-		this.$r.on("click", '[data-a="carregar"]', () => this.carregar());
+		this.$r.on("click", '[data-a="carregar"]', () => this.carregar(true));
+		// a filter change loads by itself (Link fields fire on pick / leaving the field)
+		this.$r.on("change", "[data-f]", () => this._agendar());
 		this.$r.on("input", '[data-a="busca"]', (e) => { this.busca = this._norm(e.target.value); this._desenhar(); });
 		this.$r.on("click", '[data-a="csv"]', () => this._csv());
 		this.$r.on("click", "[data-proc]", (e) => {
@@ -96,10 +99,19 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		});
 	}
 
-	async carregar() {
+	_agendar() {
+		clearTimeout(this._t);
+		this._t = setTimeout(() => this.carregar(), 300);
+	}
+
+	async carregar(forcar) {
 		const f = {};
 		this.$r.find("[data-f]").each((_, el) => { f[$(el).attr("data-f")] = el.value; });
 		Object.entries(this.ctrl).forEach(([k, c]) => { f[k] = c.get_value() || null; });
+		const chave = JSON.stringify(f);
+		if (!forcar && chave === this._chave) return; // same filters as on screen (e.g. focus left unchanged)
+		this._chave = chave;
+		const pedido = (this._pedido = (this._pedido || 0) + 1);
 		const { mes, ano, ...filtros } = f;
 		this.filtro = null;
 		this.proc = "";
@@ -109,9 +121,13 @@ sigos.ControloDaFolha = class ControloDaFolha {
 		try {
 			r = await frappe.xcall(this.API + "dados", { mes, ano, filtros });
 		} catch (e) {
-			this._msg(__("Não foi possível carregar."));
+			if (pedido === this._pedido) {
+				this._chave = null;
+				this._msg(__("Não foi possível carregar."));
+			}
 			return;
 		}
+		if (pedido !== this._pedido) return; // filters changed meanwhile — a newer load is coming
 		this.rows = r.linhas || [];
 		this.resumo = r.resumo || {};
 		this._zona("periodo").html(__("Período {0} a {1} · {2} funcionário(s)", [
