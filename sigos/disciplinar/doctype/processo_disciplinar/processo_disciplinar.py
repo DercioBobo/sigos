@@ -313,3 +313,42 @@ class ProcessoDisciplinar(Document):
 				"SIGOS Processo Disciplinar"
 			)
 			raise
+
+
+@frappe.whitelist()
+def documentos_da_sancao(name):
+	"""The document(s) the decided sanction produced, for the form's shortcut:
+	  Multa                      → Outras Deducoes (processo_disciplinar)
+	  Termo de Responsabilidade  → Termo De Responsabilidade (termo_responsabilidade_doc)
+	  Despromoção                → Troca De Categoria (apply + revert; matched by motivo,
+	                               which tramitacao._troca_categoria writes with this name)
+	  Despedimento               → Demissao (motivo Disciplinar, same vigilante)
+	Repreensão / Suspensão / Arquivamento produce no document."""
+	pd = frappe.get_doc("Processo Disciplinar", name)
+	pd.check_permission("read")
+	docs = []
+
+	def juntar(doctype, nomes, rotulo):
+		for n in nomes:
+			if n and frappe.has_permission(doctype, "read", n):
+				docs.append({"doctype": doctype, "name": n, "label": rotulo})
+
+	decisao = pd.decisao or ""
+	if decisao in ("Multa", "Dedução"):
+		juntar("Outras Deducoes", frappe.get_all("Outras Deducoes",
+			filters={"processo_disciplinar": pd.name, "docstatus": ["<", 2]}, pluck="name"), _("Dedução (Multa)"))
+	if decisao == "Termo de Responsabilidade" or pd.get("termo_responsabilidade_doc"):
+		termos = [pd.termo_responsabilidade_doc] if pd.get("termo_responsabilidade_doc") else frappe.get_all(
+			"Termo De Responsabilidade", filters={"processo_disciplinar": pd.name, "docstatus": ["<", 2]}, pluck="name")
+		juntar("Termo De Responsabilidade", termos, _("Termo de Responsabilidade"))
+	if decisao == "Despromoção":
+		trocas = frappe.get_all("Troca De Categoria",
+			filters={"vigilante": pd.vigilante, "motivo": ["like", f"%{pd.name}%"], "docstatus": ["<", 2]},
+			fields=["name", "categoria_nova"], order_by="creation")
+		for t in trocas:
+			juntar("Troca De Categoria", [t.name], _("Troca de Categoria → {0}").format(t.categoria_nova))
+	if decisao in ("Despedimento", "Demissão"):
+		juntar("Demissao", frappe.get_all("Demissao",
+			filters={"vigilante": pd.vigilante, "motivo": "Disciplinar", "docstatus": ["<", 2]},
+			pluck="name", order_by="creation desc", limit=1), _("Demissão"))
+	return docs

@@ -10,10 +10,7 @@ frappe.ui.form.on("Processo Disciplinar", {
 		_ficha(frm);
 		_tramitacao(frm);
 		_pd_visual(frm);
-		if (frm.doc.termo_responsabilidade_doc) {
-			frm.add_custom_button(__("Ver Termo de Responsabilidade"),
-				() => frappe.set_route("Form", "Termo De Responsabilidade", frm.doc.termo_responsabilidade_doc));
-		}
+		_atalho_sancao(frm);
 	},
 
 	// header follows the fields it shows
@@ -399,3 +396,18 @@ function _pd_visual_css() {
 	$(`<style id="sigos-pdv-css">${c}</style>`).appendTo("head");
 }
 
+
+// Shortcut to whatever the decided sanction produced (Dedução da Multa, Termo,
+// Troca de Categoria, Demissão) — see documentos_da_sancao. One document → a
+// direct "Ver …" button; several (despromoção + its reversion) → a "Sanção" group.
+function _atalho_sancao(frm) {
+	if (frm.is_new() || !frm.doc.decisao) return;
+	frappe.xcall("sigos.disciplinar.doctype.processo_disciplinar.processo_disciplinar.documentos_da_sancao",
+		{ name: frm.doc.name }).then((docs) => {
+		(docs || []).forEach((d) => {
+			const abrir = () => frappe.set_route("Form", d.doctype, d.name);
+			if (docs.length === 1) frm.add_custom_button(__("Ver {0}", [d.label]), abrir);
+			else frm.add_custom_button(`${d.label} — ${d.name}`, abrir, __("Sanção"));
+		});
+	});
+}
