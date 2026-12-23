@@ -634,6 +634,14 @@ class Vigilante(Document):
 				title=_("Funcionário Inválido"),
 			)
 
+		# One Employee ↔ one Vigilante. Nothing stopped a second guard from pointing
+		# at the same Employee (Duplicar on the form copied funcionario; a Data Import
+		# can set it too) — both then fed the same payroll/escala/faltas history.
+		# Only when the link is new/changed: pairs that already exist must not freeze
+		# every save of those guards — they're listed in Saúde (funcionario_partilhado).
+		if self.is_new() or self.has_value_changed("funcionario"):
+			self._validar_funcionario_unico()
+
 		# Status consistency — auto-correct the Employee side; only warn user when
 		# the divergence is severe (Active employee being marked as Demitido vigilante
 		# or vice-versa) so they know something is being fixed.
@@ -657,6 +665,27 @@ class Vigilante(Document):
 					indicator="blue",
 					alert=True,
 				)
+
+	def _validar_funcionario_unico(self):
+		outro = frappe.db.get_value(
+			"Vigilante",
+			{"funcionario": self.funcionario, "name": ["!=", self.name or "__new__"]},
+			["name", "nome_completo"],
+		)
+		if outro:
+			frappe.throw(
+				_("O Funcionário <b>{0}</b> já está associado ao vigilante <b>{1}</b> ({2}). "
+				  "Cada vigilante tem o seu próprio Funcionário — se for a mesma pessoa, use "
+				  "<b>Duplicados De Vigilante</b> para fundir os registos.").format(
+					self.funcionario, outro[1], outro[0]),
+				title=_("Funcionário já Associado"),
+			)
+		dono = frappe.db.get_value("Employee", self.funcionario, "custom_vigilante")
+		if dono and dono != self.name and frappe.db.exists("Vigilante", dono):
+			frappe.throw(
+				_("O Funcionário <b>{0}</b> pertence ao vigilante <b>{1}</b>.").format(self.funcionario, dono),
+				title=_("Funcionário já Associado"),
+			)
 
 	def _validar_status_com_posto(self):
 		if self.status == "Activo" and not self.posto_de_vigilancia:

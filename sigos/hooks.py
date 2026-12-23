@@ -110,6 +110,7 @@ doc_events = {
 			"sigos.administrativos.employee_validate",
 		],
 		"on_update": "sigos.sync.employee_to_vigilante",
+		"before_rename": "sigos.sync.employee_before_rename",
 	},
 	"Customer": {
 		"validate": "sigos.contrato.customer_validate",

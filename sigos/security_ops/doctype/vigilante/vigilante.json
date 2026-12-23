@@ -649,6 +649,7 @@
    "label": "Funcionário (Employee)",
    "options": "Employee",
    "read_only": 1,
+   "no_copy": 1,
    "permlevel": 2
   },
   {

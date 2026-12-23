@@ -542,6 +542,28 @@ def sem_funcionario():
 		for v in _vigilantes({"status": ["in", list(EMPREGADOS)], "funcionario": ["is", "not set"]})]
 
 
+@verificacao("funcionario_partilhado", "rh", "Funcionário partilhado", CRITICO, RH,
+	"Dois ou mais vigilantes associados ao mesmo Employee: folha, faltas e escala misturadas.")
+def funcionario_partilhado():
+	out = []
+	for v in frappe.db.sql("""
+			SELECT v.name, v.nome_completo, v.mecanografico, v.delegacao, v.status, v.funcionario,
+			       e.custom_vigilante AS dono,
+			       (SELECT GROUP_CONCAT(o.name ORDER BY o.name SEPARATOR ', ') FROM `tabVigilante` o
+			        WHERE o.funcionario = v.funcionario AND o.name != v.name) AS outros
+			FROM `tabVigilante` v
+			LEFT JOIN `tabEmployee` e ON e.name = v.funcionario
+			WHERE v.funcionario IN (
+				SELECT funcionario FROM `tabVigilante`
+				WHERE IFNULL(funcionario, '') != '' GROUP BY funcionario HAVING COUNT(*) > 1)
+			ORDER BY v.funcionario, v.name
+		""", as_dict=True):
+		dono = _("dono do Employee") if v.dono == v.name else _("não é o dono do Employee")
+		out.append(_lv(v, _("{0} · {1} · também em {2} · {3}").format(
+			v.funcionario, _(v.status), v.outros, dono)))
+	return out
+
+
 @verificacao("employee_dessincronizado", "rh", "Funcionário com estado errado", CRITICO, RH,
 	"O estado do Employee não corresponde ao do Vigilante.")
 def employee_dessincronizado():

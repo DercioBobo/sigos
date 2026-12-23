@@ -171,6 +171,24 @@ def vigilante_to_employee(doc, method=None):
 
 # ─── Employee → Vigilante ──────────────────────────────────────────────────────
 
+def employee_before_rename(doc, method=None, old=None, new=None, merge=False):
+	"""Rename → "Merge with existing" repoints every link to `new` — Vigilante.funcionario
+	included — without a Version. Merging the Employees of two DIFFERENT guards left
+	both Vigilantes on one Employee (one slip a month for two people, the name flipping
+	on every save). Same person twice → Duplicados De Vigilante, which merges both sides."""
+	if not merge or not old or not new or old == new:
+		return
+	de = set(frappe.get_all("Vigilante", filters={"funcionario": old}, pluck="name"))
+	para = set(frappe.get_all("Vigilante", filters={"funcionario": new}, pluck="name"))
+	if de and para and de != para:
+		frappe.throw(
+			frappe._("Não é possível fundir <b>{0}</b> em <b>{1}</b>: pertencem a vigilantes diferentes "
+			  "(<b>{2}</b> / <b>{3}</b>). Se for a mesma pessoa, funda os vigilantes em "
+			  "<b>Duplicados De Vigilante</b>.").format(old, new, ", ".join(sorted(de)), ", ".join(sorted(para))),
+			title=frappe._("Fusão de Funcionários Bloqueada"),
+		)
+
+
 def employee_to_vigilante(doc, method=None):
 	if doc.flags.get("ignore_sync"):
 		return
