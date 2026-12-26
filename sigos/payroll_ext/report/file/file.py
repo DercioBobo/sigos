@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.utils import getdate
 
+from sigos.payroll_ext.estado_funcionario import ESTADO_SQL
+
 MESES_PT = {
 	1: "Janeiro", 2: "Fevereiro", 3: "Março", 4: "Abril",
 	5: "Maio", 6: "Junho", 7: "Julho", 8: "Agosto",
@@ -31,6 +33,10 @@ def execute(filters=None):
 		cond += " AND cust.customer_group = %(customer_group)s"
 		params["customer_group"] = filters["customer_group"]
 
+	if filters.get("estado") and filters["estado"] != "Todos":
+		cond += f" AND {ESTADO_SQL} = %(estado)s"
+		params["estado"] = filters["estado"]
+
 	if filters.get("categorias"):
 		# the slip's own categoria (as it was that month); older slips may not have it
 		cond += " AND COALESCE(NULLIF(ss.custom_categoria, ''), emp.custom_categoria, '') {} %(categorias)s".format(
@@ -51,6 +57,7 @@ def execute(filters=None):
 			ss.employee_name AS nome_beneficiario
 		FROM `tabSalary Slip` ss
 		INNER JOIN `tabEmployee` emp ON emp.name = ss.employee
+		LEFT JOIN `tabVigilante` vig ON vig.name = emp.custom_vigilante
 		LEFT JOIN `tabProject` proj ON proj.name = ss.custom_projecto
 		LEFT JOIN `tabCustomer` cust ON cust.name = proj.customer
 		WHERE ss.docstatus = 1

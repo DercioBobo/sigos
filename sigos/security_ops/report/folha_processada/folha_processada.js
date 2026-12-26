@@ -36,8 +36,18 @@ frappe.query_reports["Folha Processada"] = {
 		{ fieldname: "posto", label: __("Posto"), fieldtype: "Link", options: "Posto De Vigilancia" },
 		{ fieldname: "project", label: __("Projecto"), fieldtype: "Link", options: "Project" },
 		{
-			fieldname: "situacao", label: __("Situação"), fieldtype: "Select",
-			options: "Activos\nDemitidos\nTodos", default: "Activos",
+			// Vigilante.status, minus the Pre-Adimissão ones (no payslip yet)
+			fieldname: "estado", label: __("Estado"), fieldtype: "Select", default: "Todos",
+			options: [
+				{ value: "Todos", label: __("Todos") },
+				{ value: "Activo", label: __("Activos") },
+				{ value: "Reserva", label: __("Reservas") },
+				{ value: "Abandono de Posto", label: __("Abandono de Posto") },
+				{ value: "Doente", label: __("Doentes") },
+				{ value: "Suspenso Preventivamente", label: __("Suspensos Preventivamente") },
+				{ value: "Inactivo", label: __("Inactivos") },
+				{ value: "Demitido", label: __("Demitidos") },
+			],
 		},
 		{
 			fieldname: "categorias",

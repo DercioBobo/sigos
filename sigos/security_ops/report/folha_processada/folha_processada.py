@@ -21,11 +21,14 @@ empty mirror (or a guard moved since) would otherwise hide a slip that was paid.
 Categoria filters like the File report: the slip's own custom_categoria (as it
 was that month), falling back to the Employee's for older slips without it.
 "Todos excepto estas categorias" turns the selection into an exclusion.
+
+Estado is the guard's current Vigilante.status (see payroll_ext.estado_funcionario).
 """
 
 import frappe
 from frappe import _
 
+from sigos.payroll_ext.estado_funcionario import funcionarios_no_estado
 from sigos.security_ops.report.previsao_de_folha.previsao_de_folha import _resolver_funcionarios, _slug
 
 
@@ -41,7 +44,11 @@ def execute(filters=None):
 	filtros_emp = frappe._dict(filters)
 	for k in ("cliente", "customer_group", "project"):
 		filtros_emp.pop(k, None)
+	filtros_emp.situacao = "Todos"  # Estado below replaces the Activos/Demitidos split
 	funcionarios = _resolver_funcionarios(filtros_emp)
+	if filters.get("estado") and filters.estado != "Todos":
+		no_estado = funcionarios_no_estado(filters.estado)
+		funcionarios = [e for e in funcionarios if e.name in no_estado]
 	slips = _buscar_slips(funcionarios, filters.start_date, filters.end_date, projectos)
 	cliente_do_projecto = dict(frappe.get_all(
 		"Project",
